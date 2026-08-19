@@ -1,0 +1,123 @@
+.import-container {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 20px;
+}
+
+.import-card {
+  background: white;
+  padding: 40px;
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+  width: 100%;
+  max-width: 600px;
+  margin-top: 20px;
+}
+
+.import-card h1 {
+  text-align: center;
+  font-size: 2em;
+  margin-bottom: 10px;
+}
+
+.import-card p {
+  text-align: center;
+  color: #666;
+  margin-bottom: 30px;
+}
+
+.import-textarea {
+  width: 100%;
+  padding: 12px;
+  border: 2px solid #ddd;
+  border-radius: 5px;
+  font-size: 14px;
+  font-family: monospace;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.import-textarea:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 5px rgba(102, 126, 234, 0.3);
+}
+
+.import-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.import-btn {
+  flex: 1;
+  padding: 12px;
+  background: #667eea;
+  color: white;
+  border: none;
+  border-radius: 5px;
+  font-size: 16px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.import-btn:hover:not(:disabled) {
+  background: #764ba2;
+}
+
+.import-btn:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+.import-btn.cancel-btn {
+  background: #95a5a6;
+}
+
+.import-btn.cancel-btn:hover {
+  background: #7f8c8d;
+}
+
+.success {
+  color: #27ae60;
+  font-size: 14px;
+  margin-top: 15px;
+  padding: 10px;
+  background: #d5f4e6;
+  border-radius: 5px;
+  text-align: center;
+}
+
+.error {
+  color: #e74c3c;
+  font-size: 14px;
+  margin-top: 15px;
+  padding: 10px;
+  background: #fadbd8;
+  border-radius: 5px;
+  text-align: center;
+}
+
+.format-guide {
+  margin-top: 30px;
+  padding: 15px;
+  background: #f5f5f5;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.format-guide h3 {
+  margin-top: 0;
+  color: #333;
+}
+
+.format-guide pre {
+  background: white;
+  padding: 10px;
+  border-radius: 3px;
+  overflow-x: auto;
+  font-size: 11px;
+}

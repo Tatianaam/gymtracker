@@ -1,0 +1,108 @@
+.set-logger {
+  background: #f9f9f9;
+  padding: 15px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+  border: 1px solid #eee;
+}
+
+.set-number {
+  font-weight: bold;
+  color: #667eea;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.set-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.input-group label {
+  font-size: 12px;
+  font-weight: bold;
+  color: #666;
+}
+
+.input-group input {
+  padding: 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.input-group input:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.duration-control {
+  display: flex;
+  gap: 5px;
+}
+
+.duration-control input {
+  flex: 1;
+}
+
+.timer-btn {
+  flex: 1;
+  padding: 8px;
+  background: #f0f0f0;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: bold;
+  transition: all 0.2s;
+}
+
+.timer-btn:hover {
+  background: #e0e0e0;
+}
+
+.timer-btn.active {
+  background: #667eea;
+  color: white;
+  border-color: #667eea;
+}
+
+.notes-input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: Arial, sans-serif;
+  resize: vertical;
+  margin-bottom: 10px;
+}
+
+.notes-input:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.delete-set-btn {
+  width: 100%;
+  padding: 8px;
+  background: #fff3cd;
+  border: 1px solid #ffc107;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: bold;
+  color: #856404;
+}
+
+.delete-set-btn:hover {
+  background: #ffe69c;
+}

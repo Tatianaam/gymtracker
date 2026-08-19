@@ -1,0 +1,154 @@
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.modal-content {
+  background: white;
+  border-radius: 10px;
+  width: 100%;
+  max-width: 600px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px;
+  border-bottom: 1px solid #eee;
+}
+
+.modal-header h2 {
+  margin: 0;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+  padding: 0;
+  color: #666;
+}
+
+.close-btn:hover {
+  color: #000;
+}
+
+.trainer-textarea {
+  flex: 1;
+  padding: 15px;
+  border: none;
+  font-size: 13px;
+  font-family: monospace;
+  resize: none;
+  overflow-y: auto;
+}
+
+.trainer-textarea:focus {
+  outline: none;
+}
+
+.parser-actions {
+  display: flex;
+  gap: 10px;
+  padding: 15px;
+  border-top: 1px solid #eee;
+}
+
+.parse-btn,
+.cancel-btn {
+  flex: 1;
+  padding: 12px;
+  font-size: 14px;
+  font-weight: bold;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.parse-btn {
+  background: #667eea;
+  color: white;
+}
+
+.parse-btn:hover:not(:disabled) {
+  background: #764ba2;
+}
+
+.parse-btn:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+.cancel-btn {
+  background: #e0e0e0;
+  color: #333;
+}
+
+.cancel-btn:hover {
+  background: #d0d0d0;
+}
+
+.error {
+  color: #e74c3c;
+  padding: 10px 15px;
+  background: #fadbd8;
+  border-radius: 5px;
+  font-size: 13px;
+  border-top: 1px solid #eee;
+}
+
+.format-guide {
+  padding: 15px;
+  background: #f9f9f9;
+  border-top: 1px solid #eee;
+  font-size: 12px;
+}
+
+.format-guide h4 {
+  margin: 0 0 10px 0;
+  color: #333;
+}
+
+.format-guide pre {
+  background: white;
+  padding: 8px;
+  border-radius: 3px;
+  overflow-x: auto;
+  margin: 0;
+  font-size: 11px;
+  border: 1px solid #ddd;
+}
+
+.parse-results {
+  padding: 15px;
+  background: #f0f8ff;
+  border-top: 1px solid #eee;
+  border-radius: 5px;
+}
+
+.success-msg {
+  color: #27ae60;
+  margin: 5px 0;
+  font-weight: bold;
+}
+
+.warning-msg {
+  color: #f39c12;
+  margin: 5px 0;
+  font-weight: bold;
+}

@@ -1,0 +1,101 @@
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.modal-content {
+  background: white;
+  border-radius: 10px;
+  width: 100%;
+  max-width: 500px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px;
+  border-bottom: 1px solid #eee;
+}
+
+.modal-header h2 {
+  margin: 0;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+  padding: 0;
+  color: #666;
+}
+
+.close-btn:hover {
+  color: #000;
+}
+
+.search-input {
+  padding: 12px 20px;
+  border: none;
+  border-bottom: 1px solid #eee;
+  font-size: 14px;
+}
+
+.search-input:focus {
+  outline: none;
+  border-bottom-color: #667eea;
+}
+
+.exercises-grid {
+  flex: 1;
+  overflow-y: auto;
+  padding: 15px;
+}
+
+.exercise-option {
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  border: 1px solid #eee;
+  border-radius: 5px;
+  background: white;
+  cursor: pointer;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  transition: all 0.2s;
+}
+
+.exercise-option:hover {
+  background: #f9f9f9;
+  border-color: #667eea;
+}
+
+.exercise-name {
+  font-weight: 500;
+  color: #333;
+}
+
+.custom-badge {
+  background: #667eea;
+  color: white;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: bold;
+}
