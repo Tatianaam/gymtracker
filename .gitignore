@@ -23,3 +23,6 @@ yarn-debug.log*
 yarn-error.log*
 serviceAccountKey.json
 GymTrackerConfigs.txt
+msgsample.txt
+devkey
+devkey.pub
