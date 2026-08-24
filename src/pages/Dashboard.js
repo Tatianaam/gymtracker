@@ -79,18 +79,17 @@ function Dashboard() {
   return (
     <div className="dashboard">
       <nav className="navbar">
-        <h1>💪 Gym Tracker</h1>
-        <div>
-          <p>Welcome, {user?.email}</p>
-          {isAdmin && <span className="admin-badge">👑 Admin</span>}
-          <button onClick={handleLogout}>Logout</button>
+        <div className="navbar-user">
+          <p className="welcome-message">Welcome</p>
+          <p className="user-email">{user?.email}</p>
+          <div className="navbar-actions">
+            {isAdmin && <span className="admin-badge">👑 Admin</span>}
+            <button onClick={handleLogout}>Logout</button>
+          </div>
         </div>
       </nav>
 
       <div className="content">
-        <h2>Dashboard</h2>
-        <p>Start logging your workouts!</p>
-
         <div className="quick-actions">
           <button onClick={() => navigate("/workout")}>➕ New Workout</button>
           {continueWorkout && (
