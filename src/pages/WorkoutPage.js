@@ -1,5 +1,5 @@
 import React, { useState, useContext, useEffect } from "react";
-import { db, auth } from "../firebase.js";
+import { db } from "../firebase.js";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { AuthContext } from "../AuthContext.js";
 import { useNavigate, useParams } from "react-router-dom";
@@ -42,6 +42,7 @@ function WorkoutPage() {
                 time: dateTime.time,
                 createdAt: dateTime.timestamp,
                 exercises: [],
+                complete: false,
             });
         }
     }, [workoutId, user.uid]);
@@ -101,7 +102,7 @@ function WorkoutPage() {
         setExercises(newExercises);
     };
 
-    const handleSave = async () => {
+    const handleSave = async (startWorkout = false) => {
         if (exercises.length === 0) {
             alert("Please add at least one exercise");
             return;
@@ -115,19 +116,27 @@ function WorkoutPage() {
                 time: workout.time,
                 createdAt: workout.createdAt || new Date(),
                 exercises: exercises,
+                status: startWorkout ? "in-progress" : "planned",
+                complete: false,
+                currentExerciseIndex: 0,
             };
 
+            let savedWorkoutId = workoutId;
             if (workoutId) {
-                // Update existing
                 await setDoc(doc(db, "workouts", workoutId), workoutData);
             } else {
-                // Create new - generate ID from timestamp
-                const newId = `workout_${Date.now()}`;
-                await setDoc(doc(db, "workouts", newId), workoutData);
+                savedWorkoutId = `workout_${Date.now()}`;
+                await setDoc(doc(db, "workouts", savedWorkoutId), workoutData);
             }
 
-            alert("Workout saved!");
-            navigate("/");
+            if (startWorkout) {
+                navigate(`/workout/${savedWorkoutId}/current`, {
+                    state: { showStartPrompt: true },
+                });
+            } else {
+                alert("Workout saved!");
+                navigate("/");
+            }
         } catch (error) {
             console.error("Error saving workout:", error);
             alert("Failed to save workout");
@@ -225,8 +234,15 @@ function WorkoutPage() {
                     >
                         📋 From Trainer Msg
                     </button>
-                    <button onClick={handleSave} disabled={saving} className="save-btn">
+                    <button onClick={() => handleSave(false)} disabled={saving} className="save-btn">
                         {saving ? "Saving..." : "💾 Save Workout"}
+                    </button>
+                    <button
+                        onClick={() => handleSave(true)}
+                        disabled={saving}
+                        className="start-btn"
+                    >
+                        {saving ? "Saving..." : "▶️ Start Workout"}
                     </button>
                 </div>
             </div>

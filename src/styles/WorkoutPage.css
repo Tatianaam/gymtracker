@@ -123,6 +123,43 @@
   margin-bottom: 15px;
 }
 
+.last-execution {
+  margin: 12px 0 15px;
+  padding: 10px 12px;
+  border: 1px solid #dfe3e8;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.last-execution h3 {
+  margin: 0 0 8px;
+  color: #596273;
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.last-execution-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  color: #252a34;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.last-execution-sets span {
+  white-space: nowrap;
+}
+
+.last-execution-message {
+  margin: 0;
+  color: #7b8491;
+  font-size: 13px;
+}
+
 .add-set-btn {
   width: 100%;
   padding: 10px;
@@ -190,4 +227,178 @@
 
 .back-btn:hover {
   background: rgba(255, 255, 255, 0.3);
+}
+
+.rest-overlay {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+  pointer-events: none;
+}
+
+.rest-panel {
+  pointer-events: auto;
+  width: min(100% - 32px, 520px);
+  margin: 16px auto 0;
+  padding: 18px 20px 20px;
+  box-sizing: border-box;
+  background: #20252b;
+  color: #f5f7fa;
+  border-radius: 0 0 12px 12px;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.rest-panel p {
+  margin: 0 0 4px;
+  color: #cbd5df;
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.rest-panel strong {
+  display: block;
+  color: #ffffff;
+  font-size: 48px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.completion-panel strong {
+  font-size: 30px;
+}
+
+.completion-panel p {
+  margin-top: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.start-next-set-btn {
+  width: 100%;
+  margin-top: 14px;
+  padding: 12px 16px;
+  border: none;
+  border-radius: 6px;
+  background: #e67e22;
+  color: white;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.start-next-set-btn:hover {
+  background: #d35400;
+}
+
+.start-prompt-panel p {
+  margin: 10px 0 0;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.start-prompt-cancel {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 16px;
+  border: 1px solid #69727d;
+  border-radius: 6px;
+  background: transparent;
+  color: #f5f7fa;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.start-prompt-cancel:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.current-workout-page .set-logger {
+  scroll-margin-top: 220px;
+}
+
+.current-workout-page .rest-overlay ~ main .active-set {
+  position: relative;
+  z-index: 11;
+}
+
+.start-btn {
+  flex: 1;
+  padding: 15px;
+  background: #e67e22;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.start-btn:hover:not(:disabled) {
+  background: #d35400;
+}
+
+.start-btn:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+.exercise-queue {
+  background: white;
+  padding: 16px 20px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+}
+
+.exercise-queue h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.exercise-queue span {
+  display: block;
+  padding: 8px 0;
+  color: #666;
+  border-bottom: 1px solid #eee;
+}
+
+.exercise-queue span:last-child {
+  border-bottom: none;
+}
+
+.current-exercise-card {
+  border: 2px solid #e67e22;
+}
+
+.current-label {
+  margin: 0 0 6px;
+  color: #e67e22;
+  font-size: 12px;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.current-exercise-card .exercise-header strong {
+  color: #666;
+  white-space: nowrap;
+}
+
+.current-workout-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+@media (max-width: 600px) {
+  .workout-content {
+    box-sizing: border-box;
+    padding: 16px;
+  }
+
+  .current-workout-actions,
+  .workout-actions {
+    flex-direction: column;
+  }
 }

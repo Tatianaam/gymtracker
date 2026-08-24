@@ -1,13 +1,30 @@
 import React, { useState, useEffect } from "react";
 import "../styles/SetLogger.css";
 
-function SetLogger({ set, setIndex, exerciseIndex, onUpdate, onDelete, isExecuting = false }) {
+function SetLogger({
+  set,
+  setIndex,
+  exerciseIndex,
+  onUpdate,
+  onDelete,
+  onFinishSet,
+  isExecuting = false,
+  isCurrentSet = true,
+  setId,
+  startTimer = false,
+  lastExecutionSets = [],
+  loadingLastExecution = false,
+}) {
   const [weight, setWeight] = useState(set.weight || 0);
   const [reps, setReps] = useState(set.reps || 0);
   const [duration, setDuration] = useState(set.duration || 0);
   const [notes, setNotes] = useState(set.notes || "");
   const [timerActive, setTimerActive] = useState(false);
   const [timerDisplay, setTimerDisplay] = useState(duration);
+
+  useEffect(() => {
+    if (startTimer) setTimerActive(true);
+  }, [startTimer]);
 
   useEffect(() => {
     let interval;
@@ -43,12 +60,12 @@ function SetLogger({ set, setIndex, exerciseIndex, onUpdate, onDelete, isExecuti
   };
 
   return (
-    <div className="set-logger">
+    <div id={setId} className={`set-logger ${isCurrentSet ? "active-set" : ""}`}>
       <div className="set-number">Set {setIndex + 1}</div>
 
-      <div className="set-inputs">
+      <div className={`set-inputs ${isExecuting ? "executing-inputs" : ""}`}>
         <div className="input-group">
-          <label>Weight (kg)</label>
+          <label>Weight (lbs)</label>
           <input
             type="number"
             value={weight}
@@ -68,15 +85,18 @@ function SetLogger({ set, setIndex, exerciseIndex, onUpdate, onDelete, isExecuti
         </div>
 
         {isExecuting && (
-          <div className="input-group">
-            <label>Duration (s)</label>
-            <div className="duration-control">
+          <>
+            <div className="input-group">
+              <label>Duration (s)</label>
               <input
                 type="number"
                 value={duration}
                 onChange={(e) => setDuration(Number(e.target.value))}
                 placeholder="0"
               />
+            </div>
+            <div className="input-group">
+              <label>Timer</label>
               <button
                 onClick={() => setTimerActive(!timerActive)}
                 className={`timer-btn ${timerActive ? "active" : ""}`}
@@ -84,7 +104,7 @@ function SetLogger({ set, setIndex, exerciseIndex, onUpdate, onDelete, isExecuti
                 {timerActive ? "⏸️" : "▶️"} {formatTime(timerDisplay)}
               </button>
             </div>
-          </div>
+          </>
         )}
       </div>
 
@@ -96,12 +116,43 @@ function SetLogger({ set, setIndex, exerciseIndex, onUpdate, onDelete, isExecuti
         rows="2"
       />
 
-      <button
-        onClick={() => onDelete(exerciseIndex, setIndex)}
-        className="delete-set-btn"
-      >
-        🗑️ Delete Set
-      </button>
+      <div className="last-execution-set" aria-label="Last execution for this set">
+        <span className="last-execution-label">Previous execution</span>
+        {loadingLastExecution ? (
+          <span className="last-execution-value">Loading...</span>
+        ) : lastExecutionSets.length ? (
+          <span className="last-execution-values">
+            {lastExecutionSets.map((previousSet, previousSetIndex) => (
+              <span className="last-execution-value" key={previousSetIndex}>
+                {previousSet.reps ?? "-"} - {previousSet.weight ?? "-"}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="last-execution-empty">No previous set</span>
+        )}
+      </div>
+
+      <div className="set-actions">
+        <button
+          onClick={() => onDelete(exerciseIndex, setIndex)}
+          className="delete-set-btn"
+        >
+          🗑️ Delete Set
+        </button>
+        {onFinishSet && (
+          <button
+            onClick={() => {
+              setTimerActive(false);
+              onFinishSet(setIndex);
+            }}
+            className="finish-set-btn"
+            disabled={!isCurrentSet}
+          >
+            {isCurrentSet ? "✓ Finish Set" : "Finished"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

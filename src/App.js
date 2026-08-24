@@ -3,9 +3,11 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, AuthContext } from "./AuthContext.js";
 import LoginPage from "./pages/LoginPage.js";
 import ProfileSetup from "./pages/ProfileSetup.js";
+import ProfilePage from "./pages/ProfilePage.js";
 import Dashboard from "./pages/Dashboard.js";
 import ImportExercises from "./pages/ImportExercises.js";
 import WorkoutPage from "./pages/WorkoutPage.js";
+import CurrentWorkoutPage from "./pages/CurrentWorkoutPage.js";
 import "./App.css";
 
 function AppContent() {
@@ -26,7 +28,9 @@ function AppContent() {
   return (
     <Routes>
       <Route path="/" element={<Dashboard />} />
+      <Route path="/profile" element={<ProfilePage />} />
       <Route path="/import" element={<ImportExercises />} />
+      <Route path="/workout/:workoutId/current" element={<CurrentWorkoutPage />} />
       <Route path="/workout" element={<WorkoutPage />} />
       <Route path="/workout/:workoutId" element={<WorkoutPage />} />
     </Routes>

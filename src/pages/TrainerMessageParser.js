@@ -185,29 +185,22 @@ function TrainerMessageParser({ onParse, onClose }) {
 
     const parseRepsInfo = (info) => {
         const sets = [];
-        // Find all patterns like "1*12", "2*макс", "1 * 6 негативы"
-        // Handles spaces around asterisk and modifiers like "негативы"
-        const pattern = /(\d+)\s*\*\s*(\d+|макс)(?:\s+(\w+))?/g;
+      // Find patterns like "1*12", "2*макс", or "5*15,12,12,10,10".
+      const pattern = /(\d+)\s*\*\s*((?:\d+|макс)(?:\s*,\s*(?:\d+|макс))*)(?:\s+([^\d,]+?))?(?=\s+\d+\s*\*|$|,)/gi;
         let match;
 
         while ((match = pattern.exec(info)) !== null) {
             const count = parseInt(match[1]);
-            const repsStr = match[2];
-            const modifier = match[3]; // e.g., "негативы"
+        const repsValues = match[2].split(",").map((reps) => {
+          return reps.trim().toLowerCase() === "макс" ? 15 : parseInt(reps, 10);
+        });
+        const modifier = match[3];
+        const hasNegatives = modifier && modifier.toLowerCase().includes("негатив");
 
-            let repsValue = 0;
-            if (repsStr === "макс") {
-                repsValue = 15;
-            } else {
-                repsValue = parseInt(repsStr);
-            }
-
-            const hasNegatives = modifier && modifier.toLowerCase().includes("негатив");
-
-            for (let i = 0; i < count; i++) {
+        for (let i = 0; i < count; i++) {
                 sets.push({
                     weight: 0,
-                    reps: repsValue,
+            reps: repsValues[i] ?? repsValues[repsValues.length - 1],
                     duration: 0,
                     notes: hasNegatives ? "negatives" : "",
                 });
