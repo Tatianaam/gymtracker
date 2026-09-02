@@ -1,9 +1,19 @@
 import React, { useContext, useEffect, useState } from "react";
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from "firebase/firestore";
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  where,
+} from "firebase/firestore";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AuthContext } from "../AuthContext.js";
 import { db } from "../firebase.js";
 import SetLogger from "./SetLogger.js";
+import { dedupeExecutionHistory, serializeWorkoutExercise } from "../workoutStorage.js";
 import "../styles/WorkoutPage.css";
 
 const getWorkoutTime = (workout) => {
@@ -26,15 +36,76 @@ function CurrentWorkoutPage() {
   const [restSeconds, setRestSeconds] = useState(0);
   const [timerStartedForSet, setTimerStartedForSet] = useState(false);
   const [completed, setCompleted] = useState(false);
-  const [lastExecution, setLastExecution] = useState(null);
+  const [lastExecutions, setLastExecutions] = useState([]);
   const [loadingLastExecution, setLoadingLastExecution] = useState(false);
   const [showStartPrompt, setShowStartPrompt] = useState(
     location.state?.showStartPrompt === true
   );
-  const lastExecutionSets = lastExecution?.sets || [];
+  const lastExecutionSets = lastExecutions.slice(0, 2).map((execution, index) => ({
+    label: index === 0 ? "Latest workout" : "Previous workout",
+    sets: Array.isArray(execution?.sets) ? execution.sets : [],
+  }));
   const currentExercise = workout?.exercises?.[currentIndex];
+
+  const saveExerciseExecution = async (exercise) => {
+    if (!exercise || !user?.uid) return;
+
+    const executionDoc = {
+      userId: user.uid,
+      workoutId: workoutId,
+      exerciseId: exercise.id || null,
+      exerciseName: exercise.name?.trim() || "",
+      sets: (exercise.sets || []).map((set) => ({
+        weight: Number(set.weight) || 0,
+        reps: Number(set.reps) || 0,
+        duration: Number(set.duration) || 0,
+        notes: set.notes || "",
+      })),
+      completedAt: new Date(),
+      createdAt: new Date(),
+    };
+
+    const savedExecution = await addDoc(collection(db, "exerciseExecutions"), executionDoc);
+    const currentWorkoutRef = doc(db, "workouts", workoutId);
+    const workoutSnapshot = await getDoc(currentWorkoutRef);
+    const currentWorkout = workoutSnapshot.data() || {};
+    const currentExercises = Array.isArray(currentWorkout.exercises) ? currentWorkout.exercises : [];
+    const matchingExercise = currentExercises.find((entry) => {
+      if (exercise.id) return entry.id === exercise.id;
+      return (entry.name || "").toLowerCase() === (exercise.name || "").toLowerCase();
+    });
+
+    if (matchingExercise) {
+      const existingExecutionIds = Array.isArray(matchingExercise.executionIds)
+        ? matchingExercise.executionIds
+        : [];
+      await setDoc(
+        currentWorkoutRef,
+        {
+          exercises: currentExercises.map((entry) =>
+            entry.id === matchingExercise.id ||
+            ((entry.name || "").toLowerCase() === (matchingExercise.name || "").toLowerCase() && !entry.id && exercise.id)
+              ? { ...entry, executionIds: [...existingExecutionIds, savedExecution.id] }
+              : entry
+          ),
+        },
+        { merge: true }
+      );
+    }
+  };
   const currentExerciseId = currentExercise?.id;
   const currentExerciseName = currentExercise?.name?.trim().toLowerCase();
+
+  const sortByCompletedAtDesc = (first, second) => {
+    const firstTime = first?.completedAt?.toDate
+      ? first.completedAt.toDate().getTime()
+      : new Date(first?.completedAt || 0).getTime();
+    const secondTime = second?.completedAt?.toDate
+      ? second.completedAt.toDate().getTime()
+      : new Date(second?.completedAt || 0).getTime();
+
+    return secondTime - firstTime;
+  };
 
   useEffect(() => {
     if (!resting) return undefined;
@@ -52,7 +123,11 @@ function CurrentWorkoutPage() {
         const workoutSnapshot = await getDoc(doc(db, "workouts", workoutId));
         if (workoutSnapshot.exists()) {
           const data = workoutSnapshot.data();
-          setWorkout(data);
+          const normalizedExercises = (data.exercises || []).map((exercise) => ({
+            ...exercise,
+            sets: Array.isArray(exercise.sets) ? exercise.sets : [],
+          }));
+          setWorkout({ ...data, exercises: normalizedExercises });
           setCurrentIndex(data.currentExerciseIndex || 0);
         }
       } finally {
@@ -64,36 +139,75 @@ function CurrentWorkoutPage() {
   }, [workoutId]);
 
   useEffect(() => {
+    if (completed) {
+      const timeoutId = setTimeout(() => {
+        navigate("/");
+      }, 1200);
+
+      return () => clearTimeout(timeoutId);
+    }
+
+    return undefined;
+  }, [completed, navigate]);
+
+  useEffect(() => {
     if ((!currentExerciseId && !currentExerciseName) || !user?.uid) return undefined;
 
     const loadLastExecution = async () => {
       setLoadingLastExecution(true);
-      setLastExecution(null);
+      setLastExecutions([]);
 
       try {
+        let executionQuery;
+
+        if (currentExerciseId) {
+          executionQuery = query(
+            collection(db, "exerciseExecutions"),
+            where("userId", "==", user.uid),
+            where("exerciseId", "==", currentExerciseId)
+          );
+        } else {
+          executionQuery = query(
+            collection(db, "exerciseExecutions"),
+            where("userId", "==", user.uid),
+            where("exerciseName", "==", currentExerciseName)
+          );
+        }
+
+        const snapshot = await getDocs(executionQuery);
+        const executionMatches = dedupeExecutionHistory(
+          snapshot.docs
+            .map((docSnapshot) => docSnapshot.data())
+            .sort(sortByCompletedAtDesc)
+        ).slice(0, 2);
+
+        if (executionMatches.length > 0) {
+          setLastExecutions(executionMatches);
+          return;
+        }
+
         const workoutQuery = query(
           collection(db, "workouts"),
           where("userId", "==", user.uid)
         );
-        const snapshot = await getDocs(workoutQuery);
-        const previousWorkouts = snapshot.docs
+        const previousSnapshot = await getDocs(workoutQuery);
+        const previousWorkouts = previousSnapshot.docs
           .map((workoutDoc) => ({ id: workoutDoc.id, ...workoutDoc.data() }))
           .filter((previousWorkout) => previousWorkout.id !== workoutId)
           .sort((first, second) => getWorkoutTime(second) - getWorkoutTime(first));
-        const matchingWorkout = previousWorkouts.find((previousWorkout) =>
-          (previousWorkout.exercises || []).some((previousExercise) =>
-            currentExerciseId && previousExercise.id
-              ? previousExercise.id === currentExerciseId
-              : previousExercise.name?.trim().toLowerCase() === currentExerciseName
-          )
-        );
-        const matchingExercise = matchingWorkout?.exercises?.find((previousExercise) =>
-          currentExerciseId && previousExercise.id
-            ? previousExercise.id === currentExerciseId
-            : previousExercise.name?.trim().toLowerCase() === currentExerciseName
-        );
 
-        setLastExecution(matchingExercise || null);
+        const matchingExecutions = dedupeExecutionHistory(
+          previousWorkouts
+            .flatMap((previousWorkout) =>
+              (previousWorkout.exercises || []).filter((previousExercise) =>
+                currentExerciseId && previousExercise.id
+                  ? previousExercise.id === currentExerciseId
+                  : previousExercise.name?.trim().toLowerCase() === currentExerciseName
+              )
+            )
+        ).slice(0, 2);
+
+        setLastExecutions(matchingExecutions);
       } catch (error) {
         console.error("Error loading last exercise execution:", error);
       } finally {
@@ -139,6 +253,7 @@ function CurrentWorkoutPage() {
     }
 
     if (currentIndex < exercises.length - 1) {
+      saveExerciseExecution(currentExercise);
       const nextExerciseIndex = currentIndex + 1;
       setCurrentIndex(nextExerciseIndex);
       setActiveSetIndex(0);
@@ -146,6 +261,10 @@ function CurrentWorkoutPage() {
       setResting(true);
       saveProgress(nextExerciseIndex);
     } else {
+      saveExerciseExecution(currentExercise);
+      setResting(false);
+      setRestSeconds(0);
+      setTimerStartedForSet(false);
       finishWorkout();
     }
   };
@@ -247,7 +366,14 @@ function CurrentWorkoutPage() {
       completedAt: new Date(),
     };
 
+    if (updatedExercises[currentIndex]) {
+      saveExerciseExecution(updatedExercises[currentIndex]);
+    }
+
     setWorkout(completedWorkout);
+    setResting(false);
+    setRestSeconds(0);
+    setTimerStartedForSet(false);
     await setDoc(doc(db, "workouts", workoutId), completedWorkout, { merge: true });
     setCompleted(true);
   };
@@ -255,16 +381,15 @@ function CurrentWorkoutPage() {
   const saveProgress = async (nextIndex = currentIndex) => {
     setSaving(true);
     try {
-      await setDoc(
-        doc(db, "workouts", workoutId),
-        {
-          ...workout,
-          currentExerciseIndex: nextIndex,
-          status: "in-progress",
-          complete: false,
-        },
-        { merge: true }
-      );
+      const workoutSummary = {
+        ...workout,
+        exercises: (workout.exercises || []).map((exercise) => serializeWorkoutExercise(exercise)),
+        currentExerciseIndex: nextIndex,
+        status: "in-progress",
+        complete: false,
+      };
+
+      await setDoc(doc(db, "workouts", workoutId), workoutSummary, { merge: true });
       setCurrentIndex(nextIndex);
     } finally {
       setSaving(false);
@@ -274,16 +399,18 @@ function CurrentWorkoutPage() {
   const finishWorkout = async () => {
     setSaving(true);
     try {
-      await setDoc(
-        doc(db, "workouts", workoutId),
-        {
-          ...workout,
-          status: "completed",
-          complete: true,
-          completedAt: new Date(),
-        },
-        { merge: true }
-      );
+      const completedWorkout = {
+        ...workout,
+        exercises: (workout.exercises || []).map((exercise) => serializeWorkoutExercise(exercise)),
+        status: "completed",
+        complete: true,
+        completedAt: new Date(),
+      };
+
+      await setDoc(doc(db, "workouts", workoutId), completedWorkout, { merge: true });
+      setResting(false);
+      setRestSeconds(0);
+      setTimerStartedForSet(false);
       setCompleted(true);
     } finally {
       setSaving(false);
@@ -324,7 +451,7 @@ function CurrentWorkoutPage() {
           </div>
         </div>
       )}
-      {resting && (
+      {!completed && resting && (
         <div className="rest-overlay" role="dialog" aria-label="Rest timer">
           <div className="rest-panel">
             <p>Rest timer</p>
@@ -383,6 +510,7 @@ function CurrentWorkoutPage() {
                   setId={`set-${currentIndex}-${setIndex}`}
                   startTimer={timerStartedForSet && setIndex === activeSetIndex}
                   isExecuting
+                  isWorkoutComplete={completed}
                   lastExecutionSets={lastExecutionSets}
                   loadingLastExecution={loadingLastExecution}
                 />

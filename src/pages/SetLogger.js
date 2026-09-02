@@ -12,6 +12,7 @@ function SetLogger({
   isCurrentSet = true,
   setId,
   startTimer = false,
+  isWorkoutComplete = false,
   lastExecutionSets = [],
   loadingLastExecution = false,
 }) {
@@ -23,12 +24,18 @@ function SetLogger({
   const [timerDisplay, setTimerDisplay] = useState(duration);
 
   useEffect(() => {
+    if (isWorkoutComplete) {
+      setTimerActive(false);
+      setTimerDisplay(duration);
+      return;
+    }
+
     if (startTimer) setTimerActive(true);
-  }, [startTimer]);
+  }, [startTimer, isWorkoutComplete, duration]);
 
   useEffect(() => {
     let interval;
-    if (timerActive) {
+    if (timerActive && !isWorkoutComplete) {
       interval = setInterval(() => {
         setDuration((prev) => {
           const newDuration = prev + 1;
@@ -38,7 +45,7 @@ function SetLogger({
       }, 1000);
     }
     return () => clearInterval(interval);
-  }, [timerActive]);
+  }, [timerActive, isWorkoutComplete]);
 
   const handleUpdate = () => {
     onUpdate(exerciseIndex, setIndex, {
@@ -58,6 +65,14 @@ function SetLogger({
     const secs = seconds % 60;
     return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
+
+  const previousExecutions = Array.isArray(lastExecutionSets)
+    ? lastExecutionSets.map((group, groupIndex) => ({
+        ...group,
+        label: group?.label || (groupIndex === 0 ? "Latest workout" : "Previous workout"),
+        sets: Array.isArray(group?.sets) ? group.sets : [],
+      }))
+    : [];
 
   return (
     <div id={setId} className={`set-logger ${isCurrentSet ? "active-set" : ""}`}>
@@ -95,15 +110,17 @@ function SetLogger({
                 placeholder="0"
               />
             </div>
-            <div className="input-group">
-              <label>Timer</label>
-              <button
-                onClick={() => setTimerActive(!timerActive)}
-                className={`timer-btn ${timerActive ? "active" : ""}`}
-              >
-                {timerActive ? "⏸️" : "▶️"} {formatTime(timerDisplay)}
-              </button>
-            </div>
+            {!isWorkoutComplete && (
+              <div className="input-group">
+                <label>Timer</label>
+                <button
+                  onClick={() => setTimerActive(!timerActive)}
+                  className={`timer-btn ${timerActive ? "active" : ""}`}
+                >
+                  {timerActive ? "⏸️" : "▶️"} {formatTime(timerDisplay)}
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -116,18 +133,22 @@ function SetLogger({
         rows="2"
       />
 
-      <div className="last-execution-set" aria-label="Last execution for this set">
-        <span className="last-execution-label">Previous execution</span>
+      <div className="last-execution-set" aria-label="Last executions for this set">
         {loadingLastExecution ? (
           <span className="last-execution-value">Loading...</span>
-        ) : lastExecutionSets.length ? (
-          <span className="last-execution-values">
-            {lastExecutionSets.map((previousSet, previousSetIndex) => (
-              <span className="last-execution-value" key={previousSetIndex}>
-                {previousSet.reps ?? "-"} - {previousSet.weight ?? "-"}
+        ) : previousExecutions.length ? (
+          previousExecutions.map((executionGroup, executionGroupIndex) => (
+            <div className="last-execution-group" key={`${executionGroup.label}-${executionGroupIndex}`}>
+              <span className="last-execution-label">{executionGroup.label}</span>
+              <span className="last-execution-values">
+                {executionGroup.sets.map((previousSet, previousSetIndex) => (
+                  <span className="last-execution-value" key={`${executionGroupIndex}-${previousSetIndex}`}>
+                    {previousSet.reps ?? "-"} - {previousSet.weight ?? "-"}
+                  </span>
+                ))}
               </span>
-            ))}
-          </span>
+            </div>
+          ))
         ) : (
           <span className="last-execution-empty">No previous set</span>
         )}

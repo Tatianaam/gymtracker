@@ -6,6 +6,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import ExercisePicker from "./ExercisePicker.js";
 import SetLogger from "./SetLogger.js";
 import TrainerMessageParser from "./TrainerMessageParser.js";
+import { serializeWorkoutExercise } from "../workoutStorage.js";
 import "../styles/WorkoutPage.css";
 
 function WorkoutPage() {
@@ -115,7 +116,7 @@ function WorkoutPage() {
                 date: workout.date,
                 time: workout.time,
                 createdAt: workout.createdAt || new Date(),
-                exercises: exercises,
+                exercises: exercises.map((exercise) => serializeWorkoutExercise(exercise)),
                 status: startWorkout ? "in-progress" : "planned",
                 complete: false,
                 currentExerciseIndex: 0,
