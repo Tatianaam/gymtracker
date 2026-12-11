@@ -8,7 +8,7 @@
  * Writes gymtracker-export.json. Copy it to the phone and open
  * Profile → "Import exercises file" in the app. Sets and workout history are not exported.
  */
-const admin = require("firebase-admin");
+const { initializeApp, cert } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 const fs = require("fs");
 const path = require("path");
@@ -26,7 +26,7 @@ if (!fs.existsSync(keyPath)) {
   process.exit(1);
 }
 
-admin.initializeApp({ credential: admin.credential.cert(require(keyPath)) });
+initializeApp({ credential: cert(require(keyPath)) });
 const db = getFirestore();
 
 const toMillis = (value) => {
