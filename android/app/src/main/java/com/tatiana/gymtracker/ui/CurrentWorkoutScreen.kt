@@ -1,5 +1,6 @@
 package com.tatiana.gymtracker.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
@@ -140,14 +142,22 @@ private fun WorkoutRunner(
         }
     }
 
-    val showRest = restStart != null && !workout.complete && !showPrompt && current != null
+    // Index of a finished exercise being fixed, or null when showing the current one.
+    var pastRequest by rememberSaveable(workout.id) { mutableStateOf<Int?>(null) }
+    val pastIndex = pastRequest?.takeIf { it in 0 until currentIndex && !workout.complete }
+    val past = pastIndex?.let { exercises.getOrNull(it) }
+
+    BackHandler(enabled = past != null) { pastRequest = null }
+
+    val showRest = restStart != null && !workout.complete && !showPrompt && current != null && past == null
 
     // Keep the rest timer, or else the active set, in view.
     val listState = rememberLazyListState()
     val exerciseItem = 1 + (if (currentIndex > 0) 1 else 0)
     val firstSetItem = exerciseItem + 1 + (if (showRest) 1 else 0)
-    LaunchedEffect(currentIndex, activeSet, showRest) {
+    LaunchedEffect(currentIndex, activeSet, showRest, pastIndex) {
         when {
+            past != null -> listState.scrollToItem(0)
             showRest -> listState.animateScrollToItem(exerciseItem)
             current != null && sets.isNotEmpty() ->
                 listState.animateScrollToItem(firstSetItem + activeSet.coerceAtMost(sets.size - 1))
@@ -173,6 +183,18 @@ private fun WorkoutRunner(
                     Text("⏱️ ${workout.time}")
                 }
             }
+            if (past != null) {
+                pastExerciseItems(
+                    past = past,
+                    pastIndex = pastIndex!!,
+                    currentName = current?.exercise?.name.orEmpty(),
+                    onPrevious = { pastRequest = pastIndex!! - 1 },
+                    onBackToCurrent = { pastRequest = null },
+                    onValues = { setId, w, r, n -> scope.launch { repository.updatePastSetValues(workout.id, setId, w, r, n) } },
+                    onDuration = { setId, d -> scope.launch { repository.updatePastSetDuration(workout.id, setId, d) } },
+                )
+                return@LazyColumn
+            }
             if (currentIndex > 0) {
                 item {
                     NameQueue("Previous", exercises.take(currentIndex).map { it.exercise.name })
@@ -191,8 +213,15 @@ private fun WorkoutRunner(
                                     modifier = Modifier.weight(1f))
                                 Text("${sets.size} sets", fontWeight = FontWeight.Bold)
                             }
-                            if (current.exercise.url.isNotBlank()) {
-                                TextButton(onClick = { uriHandler.openUri(current.exercise.url) }) { Text("📹 View Video") }
+                            Row {
+                                if (current.exercise.url.isNotBlank()) {
+                                    TextButton(onClick = { uriHandler.openUri(current.exercise.url) }) { Text("📹 View Video") }
+                                }
+                                if (currentIndex > 0 && !workout.complete) {
+                                    TextButton(onClick = { pastRequest = currentIndex - 1 }) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Text(" Fix previous")
+                                    }
+                                }
                             }
                             HistoryHints(history)
                         }
@@ -303,7 +332,7 @@ private fun SetCard(
     onDuration: (Int) -> Unit,
     onToggleTimer: () -> Unit,
     onFinish: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val liveDuration = set.duration + if (runningSince != null) ((now - runningSince) / 1000).toInt().coerceAtLeast(0) else 0
     Card(
@@ -346,7 +375,9 @@ private fun SetCard(
                 },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onDelete) { Icon(Icons.Default.Delete, null); Text(" Delete Set") }
+                if (onDelete != null) {
+                    OutlinedButton(onClick = onDelete) { Icon(Icons.Default.Delete, null); Text(" Delete Set") }
+                }
                 when {
                     isActive -> Button(onClick = onFinish, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.Check, null); Text(" Finish Set")
@@ -372,6 +403,55 @@ private fun HistoryHints(history: List<PastExecution>) {
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(execution.sets.joinToString("   ") { formatSetShort(it) }, style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+/** A finished exercise opened with "Fix previous": its sets can be edited, nothing else changes. */
+private fun androidx.compose.foundation.lazy.LazyListScope.pastExerciseItems(
+    past: com.tatiana.gymtracker.data.WorkoutExerciseWithSets,
+    pastIndex: Int,
+    currentName: String,
+    onPrevious: () -> Unit,
+    onBackToCurrent: () -> Unit,
+    onValues: (setId: Long, weight: Double, reps: Int, notes: String) -> Unit,
+    onDuration: (setId: Long, duration: Int) -> Unit,
+) {
+    item {
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Fixing a previous exercise", style = MaterialTheme.typography.labelMedium)
+                Text(past.exercise.name, style = MaterialTheme.typography.headlineSmall)
+                Text("Changes are saved right away. Your timers keep running.",
+                    style = MaterialTheme.typography.bodySmall)
+                Button(onClick = onBackToCurrent, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text("Back to $currentName", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (pastIndex > 0) {
+                    OutlinedButton(onClick = onPrevious, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Text(" Earlier exercise")
+                    }
+                }
+            }
+        }
+    }
+    val sets = past.orderedSets
+    items(sets, key = { "past-${it.id}" }) { set ->
+        SetCard(
+            set = set,
+            index = sets.indexOf(set),
+            isActive = false,
+            isDone = true,
+            runningSince = null,
+            now = 0L,
+            onValues = { w, r, n -> onValues(set.id, w, r, n) },
+            onDuration = { d -> onDuration(set.id, d) },
+            onToggleTimer = {},
+            onFinish = {},
+            onDelete = null,
+        )
     }
 }
 

@@ -204,4 +204,70 @@ class GymRepositoryTest {
         val durations = load(id).orderedExercises.single().orderedSets.map { it.duration }
         assertTrue("durations were $durations", durations[0] in 30..31 && durations[1] in 45..46)
     }
+
+    @Test
+    fun restAlarmVibratesOnceAt180Seconds() = runBlocking {
+        val alarms = shadowOf(app.getSystemService(android.app.AlarmManager::class.java))
+        val id = repo.createWorkout("d", "t", 1L, listOf(draft("Squat", 10, 10)), start = true)
+        repo.startNextSet(id)
+        assertNull(alarms.nextScheduledAlarm)
+
+        repo.finishSet(id, 0)
+        val rest = load(id).workout.restStartedAt!!
+        assertEquals(rest + 180_000, alarms.nextScheduledAlarm!!.triggerAtTime)
+        assertTrue(repo.isResting(id, rest))
+
+        repo.startNextSet(id)
+        assertNull(alarms.nextScheduledAlarm)
+        assertFalse(repo.isResting(id, rest))
+    }
+
+    @Test
+    fun fixingPreviousExerciseUpdatesHistory() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draft("Squat", 10, 10), draft("Row", 12)), start = true)
+        repo.startNextSet(id); repo.finishSet(id, 0)
+        repo.startNextSet(id); repo.finishSet(id, 1)
+        assertEquals(1, load(id).workout.currentExerciseIndex)
+
+        val squatSet2 = load(id).orderedExercises[0].orderedSets[1]
+        repo.updatePastSetValues(id, squatSet2.id, weight = 55.0, reps = 8, notes = "fixed")
+
+        val history = repo.observeLastExecutions(null, "Squat").first().single()
+        assertEquals(listOf(10, 8), history.sets.map { it.reps })
+        assertEquals(55.0, history.sets[1].weight, 0.0)
+        // Still on the second exercise, still resting.
+        val w = load(id).workout
+        assertEquals(1, w.currentExerciseIndex)
+        assertNotNull(w.restStartedAt)
+    }
+
+    @Test
+    fun backupRestoresEverything() = runBlocking {
+        repo.saveProfile(170, 60, 30)
+        repo.importExerciseBackup("""{"exercises":[{"id":"x1","name":"Жим","url":"https://t.me/c/1/5","createdAt":1}]}""")
+        finishWithWeights("Squat", 40.0, 45.0)
+        val planned = repo.createWorkout("2026-12-12", "09:00:00", 5L, listOf(draftZero("Squat", 12, 10, 8)), start = false)
+
+        val json = repo.exportBackup()
+
+        // Wipe by restoring an empty backup, then restore the real one.
+        repo.restoreBackup("""{"format":"gymtracker-backup","version":1}""")
+        assertTrue(repo.exercises.first().isEmpty())
+        assertNull(repo.profile.first())
+
+        val summary = repo.restoreBackup(json)
+        assertEquals(1, summary.exercises)
+        assertEquals(2, summary.workouts)
+        assertEquals(170, repo.profile.first()!!.height)
+        assertEquals(listOf("Жим"), repo.exercises.first().map { it.name })
+        assertEquals(listOf(40.0, 45.0), repo.observeLastExecutions(null, "Squat").first().single().sets.map { it.weight })
+        val restoredPlan = load(planned)
+        assertEquals(listOf(12, 10, 8), restoredPlan.orderedExercises.single().orderedSets.map { it.reps })
+        assertEquals(planned, repo.continuableWorkout.first()!!.id)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun restoreRejectsOtherFiles(): Unit = runBlocking {
+        repo.restoreBackup("""{"exercises":[]}""")
+    }
 }

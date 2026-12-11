@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -19,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -62,6 +65,52 @@ fun ProfileScreen(
                 "Could not import this file: ${e.message}"
             }
         }
+    }
+
+    var backupMessage by rememberSaveable { mutableStateOf("") }
+    var pendingRestore by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            backupMessage = try {
+                val json = repository.exportBackup()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(json) }
+                }
+                "✅ Backup saved"
+            } catch (e: Exception) {
+                "Couldn't save the backup: ${e.message}"
+            }
+        }
+    }
+    val pickRestore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pendingRestore = uri
+    }
+
+    pendingRestore?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("Restore this backup?") },
+            text = { Text("Everything in the app now (exercises, workouts and history) will be replaced by the backup. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null
+                    scope.launch {
+                        backupMessage = try {
+                            val json = withContext(Dispatchers.IO) {
+                                context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+                            }
+                            val result = repository.restoreBackup(json)
+                            "✅ Restored ${result.exercises} exercises and ${result.workouts} workouts"
+                        } catch (e: Exception) {
+                            "Couldn't restore: ${e.message}"
+                        }
+                    }
+                }) { Text("Replace my data") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } },
+        )
     }
 
     Scaffold(
@@ -109,6 +158,28 @@ fun ProfileScreen(
                 onClick = { pickBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
             ) { Text("Import exercises file") }
             if (importMessage.isNotEmpty()) Text(importMessage)
+
+            if (!isSetup) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("Backup", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Save all your data to one file in a folder you choose, then upload it to Google Drive. " +
+                        "Restore replaces everything in the app with the file's data.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                        createBackup.launch("gymtracker-backup-$date.json")
+                    },
+                ) { Text("Back up data") }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { pickRestore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                ) { Text("Restore from backup") }
+                if (backupMessage.isNotEmpty()) Text(backupMessage)
+            }
         }
     }
 }

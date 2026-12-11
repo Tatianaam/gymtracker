@@ -94,6 +94,28 @@ interface GymDao {
     @Query("DELETE FROM workouts WHERE complete = 1 AND id NOT IN (SELECT DISTINCT workoutId FROM executions)")
     suspend fun deleteWorkoutsWithoutExecutions(): Int
 
+    @Query("UPDATE executions SET setsJson = :setsJson WHERE workoutId = :workoutId AND exerciseKey = :key")
+    suspend fun updateExecutionSets(workoutId: String, key: String, setsJson: String): Int
+
+    // Backup / restore
+    @Query("SELECT * FROM profile WHERE id = 1")
+    suspend fun getProfile(): ProfileEntity?
+
+    @Transaction
+    @Query("SELECT * FROM workouts ORDER BY createdAt")
+    suspend fun allWorkouts(): List<WorkoutWithExercises>
+
+    @Query("SELECT * FROM executions ORDER BY completedAt")
+    suspend fun allExecutions(): List<ExecutionEntity>
+
+    @Insert
+    suspend fun insertExecutions(executions: List<ExecutionEntity>)
+
+    @Query("DELETE FROM workouts") suspend fun deleteAllWorkouts()
+    @Query("DELETE FROM executions") suspend fun deleteAllExecutions()
+    @Query("DELETE FROM exercises") suspend fun deleteAllExercises()
+    @Query("DELETE FROM profile") suspend fun deleteProfile()
+
     @Insert
     suspend fun insertImportErrors(errors: List<ImportErrorEntity>)
 }

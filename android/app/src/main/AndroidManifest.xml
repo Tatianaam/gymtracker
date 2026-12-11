@@ -7,6 +7,13 @@
     <!-- Lets the rest/set timer show as a Live Update chip in the status bar (Android 16+). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
+    <!-- One vibration after 3 minutes of rest, on time even when the app is in the background. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+
     <!-- Telegram links are handed to the Telegram app (or a browser). -->
     <queries>
         <intent>
@@ -37,6 +44,9 @@
 
         <receiver
             android:name=".timer.TimerActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".timer.RestAlarmReceiver"
             android:exported="false" />
     </application>
 </manifest>

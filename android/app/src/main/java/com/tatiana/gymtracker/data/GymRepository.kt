@@ -33,6 +33,7 @@ class GymRepository(
     private val db: GymDatabase,
 ) {
     private val dao = db.dao()
+    private val backup = Backup(db)
 
     companion object {
         /** How many executions of each exercise are kept; older ones are deleted. */
@@ -107,6 +108,17 @@ class GymRepository(
         dao.insertImportErrors(unmatched.map {
             ImportErrorEntity(originalName = it.originalName, repsInfo = it.repsInfo, workoutDate = date, createdAt = now)
         })
+    }
+
+    // ---------- Backup ----------
+
+    suspend fun exportBackup(): String = backup.export()
+
+    /** Replaces all data with the backup's; any running timer is cleared. */
+    suspend fun restoreBackup(json: String): Backup.Summary {
+        val summary = backup.restore(json)
+        TimerNotifier.update(context, null)
+        return summary
     }
 
     // ---------- Workouts ----------
@@ -289,6 +301,37 @@ class GymRepository(
                 advanceExercise(w, now)
             }
         }
+    }
+
+    /** True while this workout is still resting in the rest that started at [restStartedAt]. */
+    suspend fun isResting(workoutId: String, restStartedAt: Long): Boolean {
+        val workout = dao.getWorkoutWithExercises(workoutId)?.workout ?: return false
+        return !workout.complete && workout.restStartedAt == restStartedAt
+    }
+
+    // ---------- Fixing a previous exercise ----------
+    // Edits to an exercise that is already finished also rewrite its saved execution,
+    // so the history and next time's weights use the corrected numbers.
+
+    suspend fun updatePastSetValues(workoutId: String, setId: Long, weight: Double, reps: Int, notes: String) =
+        db.withTransaction {
+            dao.updateSetValues(setId, weight, reps, notes)
+            refreshExecutionForSet(workoutId, setId)
+        }
+
+    suspend fun updatePastSetDuration(workoutId: String, setId: Long, duration: Int) = db.withTransaction {
+        dao.updateSetDuration(setId, duration)
+        refreshExecutionForSet(workoutId, setId)
+    }
+
+    private suspend fun refreshExecutionForSet(workoutId: String, setId: Long) {
+        val workout = dao.getWorkoutWithExercises(workoutId) ?: return
+        val exercise = workout.exercises.firstOrNull { ex -> ex.sets.any { it.id == setId } } ?: return
+        dao.updateExecutionSets(
+            workoutId,
+            exerciseKey(exercise.exercise.exerciseId, exercise.exercise.name),
+            setsToJson(exercise.orderedSets.map { it.toParsed() }),
+        )
     }
 
     /** Goes to the next exercise (with a rest), or completes the workout after the last one. */
