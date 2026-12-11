@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
@@ -22,6 +23,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
@@ -33,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +58,7 @@ fun DashboardScreen(
     val scope = rememberCoroutineScope()
     var history by remember { mutableStateOf<List<WorkoutWithExercises>?>(null) }
     var showHistory by remember { mutableStateOf(false) }
+    var toDelete by remember { mutableStateOf<WorkoutWithExercises?>(null) }
 
     Scaffold(topBar = { GymTopBar("💪 Gym Tracker") }) { padding ->
         Column(
@@ -83,7 +87,29 @@ fun DashboardScreen(
             onDismissRequest = { showHistory = false },
             confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
             title = { Text("Previous Workouts") },
-            text = { HistoryList(history) },
+            text = { HistoryList(history, onDelete = { toDelete = it }) },
+        )
+    }
+
+    toDelete?.let { workout ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text("Delete this workout?") },
+            text = {
+                Text("${workout.workout.date} ${workout.workout.time}" +
+                    (if (workout.workout.complete) "" else " (not finished)") +
+                    "\n\nIts sets and history are removed too. This can't be undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    toDelete = null
+                    scope.launch {
+                        repository.deleteWorkout(workout.workout.id)
+                        history = repository.recentWorkouts(3)
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } },
         )
     }
 }
@@ -107,7 +133,7 @@ private fun BigButton(label: String, icon: ImageVector, primary: Boolean = false
 }
 
 @Composable
-private fun HistoryList(workouts: List<WorkoutWithExercises>?) {
+private fun HistoryList(workouts: List<WorkoutWithExercises>?, onDelete: (WorkoutWithExercises) -> Unit) {
     when {
         workouts == null -> CircularProgressIndicator()
         workouts.isEmpty() -> Text("No previous workouts found.")
@@ -118,9 +144,17 @@ private fun HistoryList(workouts: List<WorkoutWithExercises>?) {
             items(workouts, key = { it.workout.id }) { item ->
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(item.workout.date, fontWeight = FontWeight.Bold)
-                            Text(item.workout.time, style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(item.workout.date, fontWeight = FontWeight.Bold)
+                                Text(
+                                    item.workout.time + if (item.workout.complete) "" else " · not finished",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            IconButton(onClick = { onDelete(item) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete workout")
+                            }
                         }
                         item.orderedExercises.forEach { exercise ->
                             Text(exercise.exercise.name, fontWeight = FontWeight.SemiBold)

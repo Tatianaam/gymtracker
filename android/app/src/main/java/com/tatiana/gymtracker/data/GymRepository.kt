@@ -150,6 +150,21 @@ class GymRepository(
         return sets.mapIndexed { i, set -> if (set.weight == 0.0) set.copy(weight = weights[i]) else set }
     }
 
+    /**
+     * Deletes a workout with its sets and the history it created, so a test or unfinished
+     * workout doesn't affect next time's weights.
+     */
+    suspend fun deleteWorkout(workoutId: String) {
+        val wasTiming = dao.getWorkoutWithExercises(workoutId)?.workout?.let {
+            it.restStartedAt != null || it.setTimerStartedAt != null
+        } ?: false
+        db.withTransaction {
+            dao.deleteExecutionsForWorkout(workoutId)
+            dao.deleteWorkout(workoutId)
+        }
+        if (wasTiming) TimerNotifier.update(context, null)
+    }
+
     /** Saves a new workout; returns its id. */
     suspend fun createWorkout(
         date: String,

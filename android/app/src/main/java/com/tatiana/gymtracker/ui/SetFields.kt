@@ -50,7 +50,7 @@ fun SetValueFields(
                     weightText = value.filter { it.isDigit() || it == '.' || it == ',' }
                     report()
                 },
-                label = { Text("Weight (lbs)") },
+                label = { Text("Weight") },
                 placeholder = { Text("0") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

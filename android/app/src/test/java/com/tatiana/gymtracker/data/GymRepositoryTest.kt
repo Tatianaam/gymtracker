@@ -308,4 +308,28 @@ class GymRepositoryTest {
         }
         upgraded.close()
     }
+
+    @Test
+    fun deletingWorkoutRemovesItsHistory() = runBlocking {
+        finishWithWeights("Squat", 40.0)
+        val test = repo.createWorkout("d", "t", 9L, listOf(draft("Squat", 10, 10)), start = true)
+        repo.startNextSet(test); repo.finishSet(test, 0); repo.startNextSet(test); repo.finishSet(test, 1)
+        assertEquals(2, repo.observeLastExecutions(null, "Squat", 10).first().size)
+
+        repo.deleteWorkout(test)
+        assertNull(db.dao().getWorkoutWithExercises(test))
+        val left = repo.observeLastExecutions(null, "Squat", 10).first()
+        assertEquals(listOf(40.0), left.single().sets.map { it.weight })
+    }
+
+    @Test
+    fun deletingRunningWorkoutStopsTimer() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draft("Squat", 10, 10)), start = true)
+        repo.startNextSet(id); repo.finishSet(id, 0)
+        assertNotNull(timerNotification())
+        repo.deleteWorkout(id)
+        assertNull(timerNotification())
+        assertNull(shadowOf(app.getSystemService(android.app.AlarmManager::class.java)).nextScheduledAlarm)
+        assertNull(repo.continuableWorkout.first())
+    }
 }

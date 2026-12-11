@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
@@ -49,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -149,11 +152,14 @@ private fun WorkoutRunner(
 
     BackHandler(enabled = past != null) { pastRequest = null }
 
+    // Sets other than the active one are shown as one row; tapping opens them.
+    val openSets = remember(workout.id) { mutableStateListOf<Long>() }
+
     val showRest = restStart != null && !workout.complete && !showPrompt && current != null && past == null
 
     // Keep the rest timer, or else the active set, in view.
     val listState = rememberLazyListState()
-    val exerciseItem = 1 + (if (currentIndex > 0) 1 else 0)
+    val exerciseItem = if (currentIndex > 0) 1 else 0
     val firstSetItem = exerciseItem + 1 + (if (showRest) 1 else 0)
     LaunchedEffect(currentIndex, activeSet, showRest, pastIndex) {
         when {
@@ -177,12 +183,6 @@ private fun WorkoutRunner(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("📅 ${workout.date}")
-                    Text("⏱️ ${workout.time}")
-                }
-            }
             if (past != null) {
                 pastExerciseItems(
                     past = past,
@@ -197,7 +197,7 @@ private fun WorkoutRunner(
             }
             if (currentIndex > 0) {
                 item {
-                    NameQueue("Previous", exercises.take(currentIndex).map { it.exercise.name })
+                    PreviousRow(exercises.take(currentIndex).map { it.exercise.name }) { pastRequest = it }
                 }
             }
             if (current == null) {
@@ -241,6 +241,8 @@ private fun WorkoutRunner(
                         index = index,
                         isActive = index == activeSet && !workout.complete,
                         isDone = index < activeSet || workout.complete,
+                        expanded = set.id in openSets,
+                        onToggleExpanded = { if (!openSets.remove(set.id)) openSets.add(set.id) },
                         runningSince = if (index == activeSet) setStart else null,
                         now = now,
                         onValues = { w, r, n -> scope.launch { repository.updateSetValues(set.id, w, r, n) } },
@@ -298,8 +300,8 @@ private fun RestTimerRow(elapsedSeconds: Long, onStartNext: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
             shape = shape,
-            color = red.copy(alpha = 0.08f),
-            border = BorderStroke(1.5.dp, red),
+            color = red,
+            contentColor = MaterialTheme.colorScheme.onError,
             modifier = boxModifier.weight(1f),
         ) {
             Column(
@@ -307,8 +309,8 @@ private fun RestTimerRow(elapsedSeconds: Long, onStartNext: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("Rest", style = MaterialTheme.typography.labelLarge, color = red)
-                Text(formatSeconds(elapsedSeconds), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = red)
+                Text("Rest", style = MaterialTheme.typography.labelLarge)
+                Text(formatSeconds(elapsedSeconds), fontSize = 38.sp, fontWeight = FontWeight.Bold)
             }
         }
         Button(onClick = onStartNext, shape = shape, modifier = boxModifier.weight(1f)) {
@@ -326,6 +328,8 @@ private fun SetCard(
     index: Int,
     isActive: Boolean,
     isDone: Boolean,
+    expanded: Boolean,
+    onToggleExpanded: (() -> Unit)?,
     runningSince: Long?,
     now: Long,
     onValues: (Double, Int, String) -> Unit,
@@ -335,6 +339,17 @@ private fun SetCard(
     onDelete: (() -> Unit)?,
 ) {
     val liveDuration = set.duration + if (runningSince != null) ((now - runningSince) / 1000).toInt().coerceAtLeast(0) else 0
+    if (!isActive && !expanded && onToggleExpanded != null) {
+        // Closed: one row with just the set number.
+        Card(Modifier.fillMaxWidth().clickable(onClick = onToggleExpanded)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Set ${index + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (isDone) Icon(Icons.Default.Check, "Finished", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.ExpandMore, "Open")
+            }
+        }
+        return
+    }
     Card(
         Modifier.fillMaxWidth(),
         border = if (isActive) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
@@ -342,8 +357,12 @@ private fun SetCard(
         else CardDefaults.cardColors(),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = if (!isActive && onToggleExpanded != null) Modifier.clickable(onClick = onToggleExpanded) else Modifier,
+            ) {
                 Text("Set ${index + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (!isActive && onToggleExpanded != null) Icon(Icons.Default.ExpandLess, "Close")
                 if (isActive) {
                     FilledTonalButton(onClick = onToggleTimer) {
                         Icon(if (runningSince != null) Icons.Default.Pause else Icons.Default.PlayArrow, null)
@@ -445,6 +464,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pastExerciseItems(
             index = sets.indexOf(set),
             isActive = false,
             isDone = true,
+            expanded = true,
+            onToggleExpanded = null,
             runningSince = null,
             now = 0L,
             onValues = { w, r, n -> onValues(set.id, w, r, n) },
@@ -473,6 +494,21 @@ private fun UpNextLine(nextName: String?) {
             } else {
                 Text("Last exercise", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** "Previous" and the finished exercises on one line; tapping one opens it for fixing. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PreviousRow(names: List<String>, onOpen: (Int) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Previous:", style = MaterialTheme.typography.titleSmall)
+        names.forEachIndexed { index, name ->
+            SuggestionChip(onClick = { onOpen(index) }, label = { Text(name) })
         }
     }
 }

@@ -111,6 +111,8 @@ interface GymDao {
     @Insert
     suspend fun insertExecutions(executions: List<ExecutionEntity>)
 
+    @Query("DELETE FROM workouts WHERE id = :id") suspend fun deleteWorkout(id: String)
+    @Query("DELETE FROM executions WHERE workoutId = :id") suspend fun deleteExecutionsForWorkout(id: String)
     @Query("DELETE FROM workouts") suspend fun deleteAllWorkouts()
     @Query("DELETE FROM executions") suspend fun deleteAllExecutions()
     @Query("DELETE FROM exercises") suspend fun deleteAllExercises()
