@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.History
@@ -59,6 +60,24 @@ fun DashboardScreen(
     var history by remember { mutableStateOf<List<WorkoutWithExercises>?>(null) }
     var showHistory by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<WorkoutWithExercises?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val message = try {
+                val json = repository.exportBackup()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(json) }
+                }
+                "Backup saved"
+            } catch (e: Exception) {
+                "Couldn't save the backup: ${e.message}"
+            }
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     Scaffold(topBar = { GymTopBar("💪 Gym Tracker") }) { padding ->
         Column(
@@ -79,6 +98,10 @@ fun DashboardScreen(
             }
             BigButton("Profile", Icons.Default.Person, onClick = onProfile)
             BigButton("Import from Telegram", Icons.Default.ContentPaste, onClick = onImport)
+            BigButton("Back up data", Icons.Default.Backup) {
+                val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                saveBackup.launch("gymtracker-backup-$date.json")
+            }
         }
     }
 
