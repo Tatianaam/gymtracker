@@ -135,7 +135,7 @@ class GymRepository(
         exercises: List<DraftExercise>,
         start: Boolean,
     ): String {
-        val id = "workout_${System.currentTimeMillis()}"
+        val id = "workout_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
         db.withTransaction {
             dao.insertWorkout(
                 WorkoutEntity(
