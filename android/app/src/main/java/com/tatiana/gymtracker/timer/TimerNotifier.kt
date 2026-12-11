@@ -47,8 +47,8 @@ object TimerNotifier {
 
     fun update(context: Context, data: WorkoutWithExercises?) {
         val workout = data?.workout
-        RestAlarm.sync(context, workout?.id, workout?.takeIf { !it.complete }?.restStartedAt)
-        if (workout == null || workout.complete) {
+        RestAlarm.sync(context, workout?.id, workout?.takeIf { !it.complete && it.pausedAt == null }?.restStartedAt)
+        if (workout == null || workout.complete || workout.pausedAt != null) {
             cancel(context)
             return
         }

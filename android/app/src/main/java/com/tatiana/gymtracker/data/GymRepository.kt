@@ -215,13 +215,71 @@ class GymRepository(
     // ---------- Running a workout ----------
     // Every change re-reads the workout inside a transaction, then refreshes the timer notification.
 
-    private suspend fun mutate(workoutId: String, block: suspend (WorkoutWithExercises, Long) -> Unit) {
+    /**
+     * Runs one change. A paused workout is resumed first (any action continues the workout),
+     * unless [keepPaused].
+     */
+    private suspend fun mutate(
+        workoutId: String,
+        keepPaused: Boolean = false,
+        block: suspend (WorkoutWithExercises, Long) -> Unit,
+    ) {
         val now = System.currentTimeMillis()
         db.withTransaction {
-            val workout = dao.getWorkoutWithExercises(workoutId) ?: return@withTransaction
+            var workout = dao.getWorkoutWithExercises(workoutId) ?: return@withTransaction
+            if (!keepPaused && workout.workout.pausedAt != null) {
+                dao.updateWorkout(resumed(workout.workout, now))
+                workout = dao.getWorkoutWithExercises(workoutId) ?: return@withTransaction
+            }
             block(workout, now)
         }
         refreshNotification(workoutId)
+    }
+
+    /** Shifts the timers by the paused time, so they continue from where they stopped. */
+    private fun resumed(w: WorkoutEntity, now: Long): WorkoutEntity {
+        val pausedFor = now - (w.pausedAt ?: return w)
+        return w.copy(
+            pausedAt = null,
+            restStartedAt = w.restStartedAt?.plus(pausedFor),
+            setTimerStartedAt = w.setTimerStartedAt?.plus(pausedFor),
+        )
+    }
+
+    /** Freezes the timers; the notification and the rest vibration go away until resumed. */
+    suspend fun pauseWorkout(workoutId: String) = mutate(workoutId, keepPaused = true) { w, now ->
+        if (w.workout.pausedAt == null && !w.workout.complete) dao.updateWorkout(w.workout.copy(pausedAt = now))
+    }
+
+    suspend fun resumeWorkout(workoutId: String) = mutate(workoutId) { _, _ -> }
+
+    /**
+     * Ends the workout now, keeping only finished sets: the unfinished sets of the current
+     * exercise and all later exercises are removed. A workout with nothing finished is deleted.
+     */
+    suspend fun stopWorkout(workoutId: String) = mutate(workoutId, keepPaused = true) { w, now ->
+        if (w.workout.complete) return@mutate
+        val exercises = w.orderedExercises
+        val currentIndex = w.workout.currentExerciseIndex
+        val current = exercises.getOrNull(currentIndex)
+        if (current != null) {
+            val finished = current.orderedSets.take(w.workout.activeSetIndex)
+            current.orderedSets.drop(w.workout.activeSetIndex).forEach { dao.deleteSet(it.id) }
+            if (finished.isEmpty()) dao.deleteWorkoutExercise(current.exercise.id)
+            else saveExecution(w.workout.id, current.exercise, finished.map { it.toParsed() }, now)
+        }
+        exercises.drop(currentIndex + 1).forEach { dao.deleteWorkoutExercise(it.exercise.id) }
+        dao.updateWorkout(
+            w.workout.copy(
+                restStartedAt = null,
+                setTimerStartedAt = null,
+                pausedAt = null,
+                status = WorkoutStatus.COMPLETED,
+                complete = true,
+                completedAt = now,
+            )
+        )
+        dao.deleteWorkoutsWithoutExecutions()
     }
 
     suspend fun refreshNotification(workoutId: String) {
@@ -322,7 +380,7 @@ class GymRepository(
     /** True while this workout is still resting in the rest that started at [restStartedAt]. */
     suspend fun isResting(workoutId: String, restStartedAt: Long): Boolean {
         val workout = dao.getWorkoutWithExercises(workoutId)?.workout ?: return false
-        return !workout.complete && workout.restStartedAt == restStartedAt
+        return !workout.complete && workout.pausedAt == null && workout.restStartedAt == restStartedAt
     }
 
     // ---------- Fixing a previous exercise ----------

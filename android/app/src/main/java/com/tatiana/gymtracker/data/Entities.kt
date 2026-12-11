@@ -42,6 +42,8 @@ data class WorkoutEntity(
     /** When the active set's timer was (re)started, or null when it is paused. */
     val setTimerStartedAt: Long? = null,
     val completedAt: Long? = null,
+    /** When the workout was paused, or null. While paused, timers are frozen at this moment. */
+    val pausedAt: Long? = null,
 )
 
 @Entity(

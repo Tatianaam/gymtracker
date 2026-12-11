@@ -332,4 +332,55 @@ class GymRepositoryTest {
         assertNull(shadowOf(app.getSystemService(android.app.AlarmManager::class.java)).nextScheduledAlarm)
         assertNull(repo.continuableWorkout.first())
     }
+
+    @Test
+    fun pauseHidesNotificationAndResumeContinuesRest() = runBlocking {
+        val alarms = shadowOf(app.getSystemService(android.app.AlarmManager::class.java))
+        val id = repo.createWorkout("d", "t", 1L, listOf(draft("Squat", 10, 10)), start = true)
+        repo.startNextSet(id); repo.finishSet(id, 0)
+        // Rest has been going for 60 s.
+        var w = load(id).workout
+        db.dao().updateWorkout(w.copy(restStartedAt = w.restStartedAt!! - 60_000))
+
+        repo.pauseWorkout(id)
+        assertNull(timerNotification())
+        assertNull(alarms.nextScheduledAlarm)
+        // Paused 5 minutes ago, after 60 s of rest.
+        w = load(id).workout
+        val pausedAt = w.pausedAt!! - 300_000
+        db.dao().updateWorkout(w.copy(pausedAt = pausedAt, restStartedAt = pausedAt - 60_000))
+
+        repo.resumeWorkout(id)
+        w = load(id).workout
+        assertNull(w.pausedAt)
+        val restElapsed = System.currentTimeMillis() - w.restStartedAt!!
+        assertTrue("rest elapsed was $restElapsed", restElapsed in 59_000..62_000)
+        assertNotNull(timerNotification())
+        assertEquals(w.restStartedAt!! + 180_000, alarms.nextScheduledAlarm!!.triggerAtTime)
+    }
+
+    @Test
+    fun stopKeepsOnlyFinishedSets() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L,
+            listOf(draft("Squat", 10, 10), draft("Row", 12, 12, 12), draft("Curl", 15)), start = true)
+        repo.startNextSet(id); repo.finishSet(id, 0); repo.startNextSet(id); repo.finishSet(id, 1)
+        repo.startNextSet(id); repo.finishSet(id, 0) // one of three Row sets done
+        repo.stopWorkout(id)
+
+        val w = load(id)
+        assertTrue(w.workout.complete)
+        assertEquals(listOf("Squat", "Row"), w.orderedExercises.map { it.exercise.name })
+        assertEquals(1, w.orderedExercises[1].sets.size)
+        assertEquals(1, repo.observeLastExecutions(null, "Row").first().single().sets.size)
+        assertTrue(repo.observeLastExecutions(null, "Curl").first().isEmpty())
+        assertNull(timerNotification())
+    }
+
+    @Test
+    fun stopWithNothingFinishedDeletesWorkout() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draft("Squat", 10, 10)), start = true)
+        repo.startNextSet(id)
+        repo.stopWorkout(id)
+        assertNull(db.dao().getWorkoutWithExercises(id))
+    }
 }

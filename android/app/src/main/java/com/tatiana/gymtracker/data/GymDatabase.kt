@@ -16,10 +16,14 @@ import androidx.room.RoomDatabase
         ProfileEntity::class,
         ImportErrorEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
     // 1 → 2: sets get a "target" column (rep range or max). Existing data is kept.
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        // 2 → 3: workouts get "pausedAt".
+        AutoMigration(from = 2, to = 3),
+    ],
 )
 abstract class GymDatabase : RoomDatabase() {
     abstract fun dao(): GymDao

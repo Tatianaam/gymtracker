@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -130,7 +131,11 @@ private fun WorkoutRunner(
     val activeSet = workout.activeSetIndex
     val restStart = workout.restStartedAt
     val setStart = workout.setTimerStartedAt
-    val now by rememberNow(ticking = restStart != null || setStart != null)
+    val paused = workout.pausedAt != null
+    val ticking by rememberNow(ticking = !paused && (restStart != null || setStart != null))
+    // While paused, timers show the time at which they were paused.
+    val now = workout.pausedAt ?: ticking
+    var confirmStop by remember { mutableStateOf(false) }
     var promptVisible by rememberSaveable { mutableStateOf(showStartPrompt) }
     val showPrompt = promptVisible && restStart == null && setStart == null && !workout.complete && current != null
 
@@ -229,8 +234,22 @@ private fun WorkoutRunner(
                 }
                 if (showRest && restStart != null) {
                     item {
-                        RestTimerRow(elapsedSeconds = (now - restStart) / 1000) {
-                            scope.launch { repository.startNextSet(workout.id) }
+                        RestTimerRow(elapsedSeconds = (now - restStart) / 1000, paused = paused) {
+                            scope.launch {
+                                if (paused) repository.resumeWorkout(workout.id) else repository.startNextSet(workout.id)
+                            }
+                        }
+                    }
+                } else if (paused) {
+                    item {
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Workout paused", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                Button(onClick = { scope.launch { repository.resumeWorkout(workout.id) } }) { Text("Resume") }
+                            }
                         }
                     }
                 }
@@ -267,8 +286,43 @@ private fun WorkoutRunner(
             }
             if (current != null && !workout.complete) {
                 item { UpNextLine(exercises.getOrNull(currentIndex + 1)?.exercise?.name) }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                if (paused) repository.resumeWorkout(workout.id) else repository.pauseWorkout(workout.id)
+                            }
+                        }) {
+                            Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, null)
+                            Text(if (paused) " Resume" else " Pause")
+                        }
+                        OutlinedButton(
+                            onClick = { confirmStop = true },
+                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                        ) {
+                            Icon(Icons.Default.Stop, null); Text(" Stop workout")
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (confirmStop) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmStop = false },
+            title = { Text("Stop the workout?") },
+            text = { Text("Only the sets you finished are saved. Unfinished sets and the exercises after this one are removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStop = false
+                    scope.launch { repository.stopWorkout(workout.id) }
+                }) { Text("Stop workout") }
+            },
+            dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
+        )
     }
 
     if (showPrompt) {
@@ -293,10 +347,10 @@ private fun WorkoutRunner(
 
 /** Rest time (red) and "Start next set", as two boxes of the same size side by side. */
 @Composable
-private fun RestTimerRow(elapsedSeconds: Long, onStartNext: () -> Unit) {
+private fun RestTimerRow(elapsedSeconds: Long, paused: Boolean, onStartNext: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     val boxModifier = Modifier.height(80.dp)
-    val red = MaterialTheme.colorScheme.error
+    val red = if (paused) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.error
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
             shape = shape,
@@ -309,14 +363,14 @@ private fun RestTimerRow(elapsedSeconds: Long, onStartNext: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("Rest", style = MaterialTheme.typography.labelLarge)
+                Text(if (paused) "Rest · paused" else "Rest", style = MaterialTheme.typography.labelLarge)
                 Text(formatSeconds(elapsedSeconds), fontSize = 38.sp, fontWeight = FontWeight.Bold)
             }
         }
         Button(onClick = onStartNext, shape = shape, modifier = boxModifier.weight(1f)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null)
-                Text("Start next set", style = MaterialTheme.typography.titleMedium)
+                Text(if (paused) "Resume" else "Start next set", style = MaterialTheme.typography.titleMedium)
             }
         }
     }
