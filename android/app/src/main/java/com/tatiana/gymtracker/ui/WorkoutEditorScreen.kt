@@ -326,12 +326,13 @@ private fun TrainerMessageDialog(
                                 ).show()
                             }
                             onParsed(parsed.map { p ->
+                                val sets = repository.withLastWeights(p.exerciseId, p.name, p.sets)
                                 EditorExercise(
                                     key = newKey(),
                                     exerciseId = p.exerciseId,
                                     name = p.name,
                                     url = p.url,
-                                    sets = p.sets.map { EditorSet(newKey(), it) },
+                                    sets = sets.map { EditorSet(newKey(), it) },
                                     isUnmatched = p.isUnmatched,
                                 )
                             })

@@ -127,6 +127,17 @@ class GymRepository(
             list.map { PastExecution(it.completedAt, setsFromJson(it.setsJson)) }
         }
 
+    /**
+     * Fills empty weights from the last execution of the same exercise (see [alignWeights]).
+     * Reps and weights already filled in are kept.
+     */
+    suspend fun withLastWeights(exerciseId: String?, name: String, sets: List<ParsedSet>): List<ParsedSet> {
+        if (sets.isEmpty()) return sets
+        val last = dao.latestExecution(exerciseKey(exerciseId, name)) ?: return sets
+        val weights = alignWeights(setsFromJson(last.setsJson).map { it.weight }, sets.size)
+        return sets.mapIndexed { i, set -> if (set.weight == 0.0) set.copy(weight = weights[i]) else set }
+    }
+
     /** Saves a new workout; returns its id. */
     suspend fun createWorkout(
         date: String,
@@ -157,7 +168,8 @@ class GymRepository(
                         url = exercise.url,
                     )
                 )
-                dao.insertSets(exercise.sets.mapIndexed { setPosition, set ->
+                val sets = withLastWeights(exercise.exerciseId, exercise.name, exercise.sets)
+                dao.insertSets(sets.mapIndexed { setPosition, set ->
                     SetEntity(
                         workoutExerciseId = weId,
                         position = setPosition,

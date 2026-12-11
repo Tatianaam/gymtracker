@@ -79,6 +79,9 @@ interface GymDao {
     @Query("SELECT * FROM executions WHERE exerciseKey = :key ORDER BY completedAt DESC, id DESC LIMIT :limit")
     fun observeExecutions(key: String, limit: Int): Flow<List<ExecutionEntity>>
 
+    @Query("SELECT * FROM executions WHERE exerciseKey = :key ORDER BY completedAt DESC, id DESC LIMIT 1")
+    suspend fun latestExecution(key: String): ExecutionEntity?
+
     /** Keeps only the newest [keep] executions of one exercise. */
     @Query(
         """DELETE FROM executions WHERE exerciseKey = :key AND id NOT IN (

@@ -152,4 +152,56 @@ class GymRepositoryTest {
         assertEquals(0, again.added)
         assertEquals(listOf("Жим лёжа", "Тяга"), repo.exercises.first().map { it.name })
     }
+
+    private suspend fun finishWithWeights(name: String, vararg weights: Double) {
+        val id = repo.createWorkout("d", "t", 1L,
+            listOf(DraftExercise(null, name, "", weights.map { ParsedSet(weight = it, reps = 10) })), start = true)
+        repeat(weights.size) { i ->
+            repo.startNextSet(id)
+            repo.finishSet(id, i)
+        }
+        assertTrue(load(id).workout.complete)
+    }
+
+    @Test
+    fun weightsComeFromLastExecution_repsFromTrainer() = runBlocking {
+        finishWithWeights("Squat", 10.0, 20.0, 30.0, 40.0, 50.0)
+
+        // Trainer now gives 4 sets: weights from last time's sets 2-5, reps as written.
+        val fewer = repo.createWorkout("d", "t", 2L, listOf(draftZero("Squat", 15, 12, 10, 10)), start = false)
+        val fewerSets = load(fewer).orderedExercises.single().orderedSets
+        assertEquals(listOf(20.0, 30.0, 40.0, 50.0), fewerSets.map { it.weight })
+        assertEquals(listOf(15, 12, 10, 10), fewerSets.map { it.reps })
+
+        finishWithWeights("Row", 30.0, 35.0, 40.0, 45.0)
+        // Trainer now gives 5 sets: the 5th repeats the 4th weight.
+        val more = repo.createWorkout("d", "t", 3L, listOf(draftZero("Row", 20, 15, 12, 10, 10)), start = false)
+        assertEquals(listOf(30.0, 35.0, 40.0, 45.0, 45.0),
+            load(more).orderedExercises.single().orderedSets.map { it.weight })
+
+        // No history: weights stay empty.
+        val fresh = repo.createWorkout("d", "t", 4L, listOf(draftZero("Lunge", 12, 12)), start = false)
+        assertEquals(listOf(0.0, 0.0), load(fresh).orderedExercises.single().orderedSets.map { it.weight })
+    }
+
+    private fun draftZero(name: String, vararg reps: Int) =
+        DraftExercise(null, name, "", reps.map { ParsedSet(reps = it) })
+
+    @Test
+    fun setDurationsAreIndependent() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draft("Plank", 1, 1)), start = true)
+        repo.startNextSet(id)
+        var w = load(id).workout
+        db.dao().updateWorkout(w.copy(setTimerStartedAt = w.setTimerStartedAt!! - 30_000))
+        repo.finishSet(id, 0)
+        // Rest for a while; rest time must not count toward any set.
+        w = load(id).workout
+        db.dao().updateWorkout(w.copy(restStartedAt = w.restStartedAt!! - 90_000))
+        repo.startNextSet(id)
+        w = load(id).workout
+        db.dao().updateWorkout(w.copy(setTimerStartedAt = w.setTimerStartedAt!! - 45_000))
+        repo.finishSet(id, 1)
+        val durations = load(id).orderedExercises.single().orderedSets.map { it.duration }
+        assertTrue("durations were $durations", durations[0] in 30..31 && durations[1] in 45..46)
+    }
 }

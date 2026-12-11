@@ -13,7 +13,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,7 +31,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -136,21 +140,23 @@ private fun WorkoutRunner(
         }
     }
 
-    // Keep the active set in view.
+    val showRest = restStart != null && !workout.complete && !showPrompt && current != null
+
+    // Keep the rest timer, or else the active set, in view.
     val listState = rememberLazyListState()
-    val firstSetItem = 1 + (if (currentIndex > 0) 1 else 0) + 1
-    LaunchedEffect(currentIndex, activeSet) {
-        if (current != null && sets.isNotEmpty()) listState.animateScrollToItem(firstSetItem + activeSet.coerceAtMost(sets.size - 1))
+    val exerciseItem = 1 + (if (currentIndex > 0) 1 else 0)
+    val firstSetItem = exerciseItem + 1 + (if (showRest) 1 else 0)
+    LaunchedEffect(currentIndex, activeSet, showRest) {
+        when {
+            showRest -> listState.animateScrollToItem(exerciseItem)
+            current != null && sets.isNotEmpty() ->
+                listState.animateScrollToItem(firstSetItem + activeSet.coerceAtMost(sets.size - 1))
+        }
     }
 
     Scaffold(
         topBar = {
             GymTopBar("▶️ Current Workout", actions = { TextButton(onClick = onExit) { Text("Exit") } })
-        },
-        bottomBar = {
-            if (restStart != null && !workout.complete && !showPrompt) {
-                RestBar(elapsedSeconds = (now - restStart) / 1000) { scope.launch { repository.startNextSet(workout.id) } }
-            }
         },
     ) { padding ->
         LazyColumn(
@@ -192,6 +198,13 @@ private fun WorkoutRunner(
                         }
                     }
                 }
+                if (showRest && restStart != null) {
+                    item {
+                        RestTimerRow(elapsedSeconds = (now - restStart) / 1000) {
+                            scope.launch { repository.startNextSet(workout.id) }
+                        }
+                    }
+                }
                 items(sets, key = { it.id }) { set ->
                     val index = sets.indexOf(set)
                     SetCard(
@@ -221,8 +234,8 @@ private fun WorkoutRunner(
                     }
                 }
             }
-            if (currentIndex < exercises.size - 1) {
-                item { NameQueue("Up Next", exercises.drop(currentIndex + 1).map { it.exercise.name }) }
+            if (current != null && !workout.complete) {
+                item { UpNextLine(exercises.getOrNull(currentIndex + 1)?.exercise?.name) }
             }
         }
     }
@@ -247,21 +260,33 @@ private fun WorkoutRunner(
     }
 }
 
+/** Rest time (red) and "Start next set", as two boxes of the same size side by side. */
 @Composable
-private fun RestBar(elapsedSeconds: Long, onStartNext: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, tonalElevation = 6.dp) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+private fun RestTimerRow(elapsedSeconds: Long, onStartNext: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val boxModifier = Modifier.height(80.dp)
+    val red = MaterialTheme.colorScheme.error
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            shape = shape,
+            color = red.copy(alpha = 0.08f),
+            border = BorderStroke(1.5.dp, red),
+            modifier = boxModifier.weight(1f),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("Rest timer", style = MaterialTheme.typography.labelLarge)
-                Text(formatSeconds(elapsedSeconds), fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("Rest", style = MaterialTheme.typography.labelLarge, color = red)
+                Text(formatSeconds(elapsedSeconds), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = red)
             }
-            Button(onClick = onStartNext) { Text("▶️ Start Next Set") }
+        }
+        Button(onClick = onStartNext, shape = shape, modifier = boxModifier.weight(1f)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                Text("Start next set", style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
 }
@@ -346,6 +371,27 @@ private fun HistoryHints(history: List<PastExecution>) {
             Text(if (index == 0) "Latest workout" else "Previous workout",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(execution.sets.joinToString("   ") { formatSetShort(it) }, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** One line at the bottom: the next exercise, or that this is the last one. */
+@Composable
+private fun UpNextLine(nextName: String?) {
+    Column {
+        HorizontalDivider()
+        Row(
+            Modifier.padding(top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (nextName != null) {
+                Text("Up next:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(nextName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text("Last exercise", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
