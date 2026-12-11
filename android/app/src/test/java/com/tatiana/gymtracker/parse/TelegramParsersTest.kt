@@ -43,7 +43,8 @@ class TelegramParsersTest {
     @Test
     fun reps_maxAndSeveralGroups() {
         val sets = parseRepsInfo("1*12, без резинки 2*макс")
-        assertEquals(listOf(12, MAX_REPS_PLACEHOLDER, MAX_REPS_PLACEHOLDER), sets.map { it.reps })
+        assertEquals(listOf(12, 0, 0), sets.map { it.reps })
+        assertEquals(listOf("", "max", "max"), sets.map { it.target })
     }
 
     @Test
@@ -87,8 +88,10 @@ class TelegramParsersTest {
 
     @Test
     fun match_caseInsensitiveAndPartial() {
-        assertEquals("b", findBestMatch("жим гантелей", library)?.id)
         assertEquals("c", findBestMatch("ТЯГА КАНТОВ К ГРУДИ", library)?.id)
+        // A shorter name is only suggested, not matched automatically.
+        assertNull(findBestMatch("жим гантелей", library))
+        assertEquals("b", findSuggestion("жим гантелей", library)?.id)
         assertNull(findBestMatch("присед", library))
     }
 
@@ -137,8 +140,9 @@ class TelegramParsersTest {
         val result = parseTrainerMessage(sample, telegramLibrary).associateBy { it.name }
         val pullUps = result.getValue("Подтягивания в гравитроне").sets
         assertEquals(4, pullUps.size)
-        assertTrue(pullUps.all { it.reps == 12 && it.notes == "10–12 reps" })
-        assertEquals(List(4) { MAX_REPS_PLACEHOLDER }, result.getValue("Отжимания от пола").sets.map { it.reps })
+        assertTrue(pullUps.all { it.reps == 12 && it.target == "10–12" && it.notes == "" })
+        val pushUps = result.getValue("Отжимания от пола").sets
+        assertTrue(pushUps.all { it.reps == 0 && it.target == "max" })
         assertEquals(listOf(15, 12, 10, 10), result.getValue("Тяга штанги к поясу").sets.map { it.reps })
         assertEquals(listOf(20, 15, 12, 10, 10), result.getValue("Приседания в Смите").sets.map { it.reps })
         assertEquals(List(4) { 20 }, result.getValue("Разведение ног в тренажёре").sets.map { it.reps })
@@ -155,5 +159,74 @@ class TelegramParsersTest {
         val pushUps = result.first { it.name == "Отжимания от пола" }
         assertTrue(pushUps.isUnmatched)
         assertEquals("https://t.me/c/2120489647/133", pushUps.url)
+    }
+
+    private val oldStyle = """
+        День 3
+
+        Спина, дельты
+
+        Кардио 10 минут, суставная разминка
+
+        1. Подтяивания с резиной 1*12, без резинки 2*макс, 1 * 6 негативы  (можно с утяжелителями)
+        2. Жим в Хаммере   4*15,12,12.12
+        3. Тяга штанги к поясу  4*15,12,12,12 ( помним про лопатки и растяжение)
+        4. Подтягивания 2*макс 3*8-10 с резинкой
+        5. Сет: тяга кантов к груди 4*15 + подьем гантелей перед собой сидя 4*15
+        6. махи одной рукой 4*12-15
+        7. Сгибание ног 4*15
+    """.trimIndent()
+
+    private val myLibrary = listOf(
+        LibraryExercise("pull", "Подтягивания с резиной", ""),
+        LibraryExercise("hammer", "Жим от груди в Хаммере", ""),
+        LibraryExercise("raise", "Подъём гантелей перед собой сидя", ""),
+        LibraryExercise("curl", "Сгибание ног в тренажёре лёжа", ""),
+    )
+
+    @Test
+    fun oldStyle_commentsGoToNotes() {
+        val result = parseTrainerMessage(oldStyle, myLibrary)
+        val pull = result[0].sets
+        assertEquals(listOf(12, 0, 0, 6), pull.map { it.reps })
+        assertEquals("negatives, можно с утяжелителями", pull[3].notes)
+        assertEquals("помним про лопатки и растяжение", result[2].sets.first().notes)
+        val chin = result[3].sets
+        assertEquals(listOf("max", "max", "8–10", "8–10", "8–10"), chin.map { it.target })
+        assertEquals("с резинкой", chin[2].notes)
+        assertEquals("", chin[0].notes)
+    }
+
+    @Test
+    fun oldStyle_dotBetweenNumbersIsAComma() {
+        val hammer = parseTrainerMessage(oldStyle, myLibrary)[1]
+        assertEquals(listOf(15, 12, 12, 12), hammer.sets.map { it.reps })
+        assertEquals(listOf(15, 12, 12, 12), parseRepsInfo("4*15.12.12.12").map { it.reps })
+    }
+
+    @Test
+    fun oldStyle_typosStillMatch() {
+        val result = parseTrainerMessage(oldStyle, myLibrary)
+        assertEquals("pull", result[0].exerciseId) // Подтяивания
+        assertEquals("raise", result[5].exerciseId) // подьем vs Подъём
+    }
+
+    @Test
+    fun oldStyle_partialNamesAreSuggested() {
+        val result = parseTrainerMessage(oldStyle, myLibrary)
+        val hammer = result[1]
+        assertTrue(hammer.isUnmatched)
+        assertEquals("hammer", hammer.suggestion?.id)
+        val curl = result[7]
+        assertEquals("Сгибание ног", curl.name)
+        assertEquals("curl", curl.suggestion?.id)
+        assertNull(result[2].suggestion) // Тяга штанги к поясу: nothing similar
+    }
+
+    @Test
+    fun names_startWithCapital() {
+        val result = parseTrainerMessage(oldStyle, myLibrary)
+        assertEquals("Тяга кантов к груди", result[4].name)
+        assertEquals("Махи одной рукой", result[6].name)
     }
 }

@@ -189,6 +189,7 @@ class GymRepository(
                         reps = set.reps,
                         duration = set.duration,
                         notes = set.notes,
+                        target = set.target,
                     )
                 })
             }
@@ -400,11 +401,11 @@ class GymRepository(
         dao.deleteWorkoutsWithoutExecutions()
     }
 
-    private fun SetEntity.toParsed() = ParsedSet(weight, reps, duration, notes)
+    private fun SetEntity.toParsed() = ParsedSet(weight, reps, duration, notes, target)
 
     private fun setsToJson(sets: List<ParsedSet>): String = JSONArray().apply {
         sets.forEach {
-            put(JSONObject().put("weight", it.weight).put("reps", it.reps).put("duration", it.duration).put("notes", it.notes))
+            put(JSONObject().put("weight", it.weight).put("reps", it.reps).put("duration", it.duration).put("notes", it.notes).put("target", it.target))
         }
     }.toString()
 
@@ -412,7 +413,7 @@ class GymRepository(
         val array = JSONArray(json)
         return (0 until array.length()).map {
             val o = array.getJSONObject(it)
-            ParsedSet(o.optDouble("weight", 0.0), o.optInt("reps"), o.optInt("duration"), o.optString("notes"))
+            ParsedSet(o.optDouble("weight", 0.0), o.optInt("reps"), o.optInt("duration"), o.optString("notes"), o.optString("target"))
         }
     }
 

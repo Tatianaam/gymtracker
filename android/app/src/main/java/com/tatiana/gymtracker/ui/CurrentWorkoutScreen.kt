@@ -358,6 +358,7 @@ private fun SetCard(
                 notes = set.notes,
                 notesPlaceholder = "Notes (optional)",
                 onChange = onValues,
+                target = set.target,
                 extra = { modifier ->
                     var durationText by remember(set.id, set.duration) { mutableStateOf(set.duration.toString()) }
                     OutlinedTextField(

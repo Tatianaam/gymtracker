@@ -1,5 +1,6 @@
 package com.tatiana.gymtracker.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -81,6 +82,8 @@ data class SetEntity(
     /** Seconds. */
     val duration: Int = 0,
     val notes: String = "",
+    /** Trainer's target when it isn't one number: "10–12" or "max". */
+    @ColumnInfo(defaultValue = "") val target: String = "",
 )
 
 /**

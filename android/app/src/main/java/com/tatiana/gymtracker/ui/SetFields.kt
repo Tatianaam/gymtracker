@@ -28,6 +28,8 @@ fun SetValueFields(
     notes: String,
     notesPlaceholder: String,
     onChange: (weight: Double, reps: Int, notes: String) -> Unit,
+    /** Trainer's target ("10–12", "max"), shown with the reps field. */
+    target: String = "",
     extra: @Composable (Modifier) -> Unit = {},
 ) {
     var weightText by remember(key) { mutableStateOf(if (weight == 0.0) "" else formatWeight(weight)) }
@@ -60,8 +62,8 @@ fun SetValueFields(
                     repsText = value.filter(Char::isDigit)
                     report()
                 },
-                label = { Text("Reps") },
-                placeholder = { Text("0") },
+                label = { Text(if (target.isNotEmpty()) "Reps · $target" else "Reps") },
+                placeholder = { Text(target.ifEmpty { "0" }) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),

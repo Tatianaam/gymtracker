@@ -49,7 +49,7 @@ class Backup(private val db: GymDatabase) {
                                 .put("sets", JSONArray().apply {
                                     e.orderedSets.forEach { s ->
                                         put(JSONObject().put("weight", s.weight).put("reps", s.reps)
-                                            .put("duration", s.duration).put("notes", s.notes))
+                                            .put("duration", s.duration).put("notes", s.notes).put("target", s.target))
                                     }
                                 }))
                         }
@@ -104,7 +104,8 @@ class Backup(private val db: GymDatabase) {
                     ))
                     dao.insertSets((e.optJSONArray("sets") ?: JSONArray()).objects().mapIndexed { i, s ->
                         SetEntity(workoutExerciseId = weId, position = i, weight = s.optDouble("weight", 0.0),
-                            reps = s.optInt("reps"), duration = s.optInt("duration"), notes = s.optString("notes"))
+                            reps = s.optInt("reps"), duration = s.optInt("duration"), notes = s.optString("notes"),
+                            target = s.optString("target"))
                     })
                 }
             }

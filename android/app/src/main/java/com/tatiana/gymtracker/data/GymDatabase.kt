@@ -1,6 +1,7 @@
 package com.tatiana.gymtracker.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -15,8 +16,10 @@ import androidx.room.RoomDatabase
         ProfileEntity::class,
         ImportErrorEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
+    // 1 → 2: sets get a "target" column (rep range or max). Existing data is kept.
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class GymDatabase : RoomDatabase() {
     abstract fun dao(): GymDao

@@ -270,4 +270,42 @@ class GymRepositoryTest {
     fun restoreRejectsOtherFiles(): Unit = runBlocking {
         repo.restoreBackup("""{"exercises":[]}""")
     }
+
+    @Test
+    fun upgradeFromVersion1KeepsData() {
+        val schema = org.json.JSONObject(
+            java.io.File("schemas/com.tatiana.gymtracker.data.GymDatabase/1.json").readText()
+        ).getJSONObject("database")
+        val name = "upgrade-test.db"
+        app.deleteDatabase(name)
+        val old = app.openOrCreateDatabase(name, 0, null)
+        val entities = schema.getJSONArray("entities")
+        for (i in 0 until entities.length()) {
+            val entity = entities.getJSONObject(i)
+            val table = entity.getString("tableName")
+            old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            val indices = entity.optJSONArray("indices") ?: org.json.JSONArray()
+            for (j in 0 until indices.length()) {
+                old.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+            }
+        }
+        val setup = schema.getJSONArray("setupQueries")
+        for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+        old.execSQL("INSERT INTO exercises VALUES ('x1', 'Жим', 'https://t.me/c/1/5', 1, 1)")
+        old.execSQL("INSERT INTO workouts (id, date, time, createdAt, status, complete, currentExerciseIndex, activeSetIndex) VALUES ('w1', 'd', 't', 1, 'planned', 0, 0, 0)")
+        old.execSQL("INSERT INTO workout_exercises (id, workoutId, position, exerciseId, name, url) VALUES (1, 'w1', 0, 'x1', 'Жим', '')")
+        old.execSQL("INSERT INTO sets (workoutExerciseId, position, weight, reps, duration, notes) VALUES (1, 0, 40.0, 12, 0, 'old')")
+        old.version = 1
+        old.close()
+
+        val upgraded = Room.databaseBuilder(app, GymDatabase::class.java, name).allowMainThreadQueries().build()
+        runBlocking {
+            assertEquals(listOf("Жим"), upgraded.dao().allExercises().map { it.name })
+            val set = upgraded.dao().getWorkoutWithExercises("w1")!!.orderedExercises.single().orderedSets.single()
+            assertEquals(40.0, set.weight, 0.0)
+            assertEquals("old", set.notes)
+            assertEquals("", set.target)
+        }
+        upgraded.close()
+    }
 }

@@ -72,6 +72,8 @@ private data class EditorExercise(
     val url: String,
     val sets: List<EditorSet>,
     val isUnmatched: Boolean = false,
+    /** "Did you mean …?" candidate for an exercise not found in the library. */
+    val suggestion: com.tatiana.gymtracker.parse.LibraryExercise? = null,
 )
 
 private val BigButtonModifier = Modifier.height(56.dp)
@@ -181,6 +183,31 @@ fun WorkoutEditorScreen(
                                     Text("Not in library", style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.error)
                                 }
+                                exercise.suggestion?.let { suggestion ->
+                                    Text("Did you mean “${suggestion.name}”?", style = MaterialTheme.typography.bodyMedium)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = {
+                                            scope.launch {
+                                                val sets = repository.withLastWeights(
+                                                    suggestion.id, suggestion.name,
+                                                    exercise.sets.map { it.set.copy(weight = 0.0) },
+                                                )
+                                                val index = exercises.indexOfFirst { it.key == exercise.key }
+                                                if (index >= 0) exercises[index] = exercise.copy(
+                                                    exerciseId = suggestion.id,
+                                                    name = suggestion.name,
+                                                    url = suggestion.url.ifBlank { exercise.url },
+                                                    isUnmatched = false,
+                                                    suggestion = null,
+                                                    sets = exercise.sets.mapIndexed { i, s -> EditorSet(newKey(), s.set.copy(weight = sets[i].weight)) },
+                                                )
+                                            }
+                                        }) { Text("Yes") }
+                                        OutlinedButton(onClick = {
+                                            updateExercise(exIndex) { it.copy(suggestion = null) }
+                                        }) { Text("No, keep new") }
+                                    }
+                                }
                                 if (exercise.url.isNotBlank()) {
                                     TextButton(onClick = { uriHandler.openUri(exercise.url) }) { Text("📹 View Video") }
                                 }
@@ -203,6 +230,7 @@ fun WorkoutEditorScreen(
                                 reps = editorSet.set.reps,
                                 notes = editorSet.set.notes,
                                 notesPlaceholder = "e.g., negatives, RPE",
+                                target = editorSet.set.target,
                                 onChange = { w, r, n ->
                                     updateExercise(exIndex) { ex ->
                                         ex.copy(sets = ex.sets.map {
@@ -334,6 +362,7 @@ private fun TrainerMessageDialog(
                                     url = p.url,
                                     sets = sets.map { EditorSet(newKey(), it) },
                                     isUnmatched = p.isUnmatched,
+                                    suggestion = p.suggestion,
                                 )
                             })
                         }
