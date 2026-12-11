@@ -1,0 +1,137 @@
+package com.tatiana.gymtracker.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tatiana.gymtracker.data.GymRepository
+import com.tatiana.gymtracker.data.WorkoutWithExercises
+import com.tatiana.gymtracker.parse.ParsedSet
+import kotlinx.coroutines.launch
+
+@Composable
+fun DashboardScreen(
+    repository: GymRepository,
+    onNewWorkout: () -> Unit,
+    onContinue: (String) -> Unit,
+    onProfile: () -> Unit,
+    onImport: () -> Unit,
+) {
+    val continueWorkout by repository.continuableWorkout.collectAsStateWithLifecycle(initialValue = null)
+    val scope = rememberCoroutineScope()
+    var history by remember { mutableStateOf<List<WorkoutWithExercises>?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
+
+    Scaffold(topBar = { GymTopBar("💪 Gym Tracker") }) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BigButton("New Workout", Icons.Default.Add, primary = true, onClick = onNewWorkout)
+            continueWorkout?.let { workout ->
+                BigButton("Continue Workout", Icons.Default.PlayArrow, primary = true) { onContinue(workout.id) }
+            }
+            BigButton("Previous Workouts", Icons.Default.History) {
+                showHistory = true
+                history = null
+                scope.launch { history = repository.recentWorkouts(3) }
+            }
+            BigButton("Profile", Icons.Default.Person, onClick = onProfile)
+            BigButton("Import from Telegram", Icons.Default.ContentPaste, onClick = onImport)
+        }
+    }
+
+    if (showHistory) {
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+            title = { Text("Previous Workouts") },
+            text = { HistoryList(history) },
+        )
+    }
+}
+
+@Composable
+private fun BigButton(label: String, icon: ImageVector, primary: Boolean = false, onClick: () -> Unit) {
+    val modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 64.dp)
+    val content: @Composable () -> Unit = {
+        Icon(icon, contentDescription = null)
+        Text("  $label", style = MaterialTheme.typography.titleMedium)
+    }
+    if (primary) {
+        Button(onClick = onClick, modifier = modifier) { content() }
+    } else {
+        FilledTonalButton(onClick = onClick, modifier = modifier, colors = ButtonDefaults.filledTonalButtonColors()) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HistoryList(workouts: List<WorkoutWithExercises>?) {
+    when {
+        workouts == null -> CircularProgressIndicator()
+        workouts.isEmpty() -> Text("No previous workouts found.")
+        else -> LazyColumn(
+            Modifier.heightIn(max = 480.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(workouts, key = { it.workout.id }) { item ->
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(item.workout.date, fontWeight = FontWeight.Bold)
+                            Text(item.workout.time, style = MaterialTheme.typography.bodySmall)
+                        }
+                        item.orderedExercises.forEach { exercise ->
+                            Text(exercise.exercise.name, fontWeight = FontWeight.SemiBold)
+                            val sets = exercise.orderedSets.joinToString("   ") {
+                                formatSetShort(ParsedSet(it.weight, it.reps))
+                            }
+                            if (sets.isNotEmpty()) Text(sets, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

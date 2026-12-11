@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Gym Tracker</string>
+    <string name="timer_channel_name">Workout timer</string>
+    <string name="timer_channel_desc">Shows the rest and set timer while a workout is running</string>
+</resources>

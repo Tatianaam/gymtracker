@@ -1,0 +1,379 @@
+package com.tatiana.gymtracker.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tatiana.gymtracker.data.GymRepository
+import com.tatiana.gymtracker.data.PastExecution
+import com.tatiana.gymtracker.data.SetEntity
+import com.tatiana.gymtracker.data.WorkoutWithExercises
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+private sealed interface Loadable {
+    data object Loading : Loadable
+    data class Loaded(val value: WorkoutWithExercises?) : Loadable
+}
+
+@Composable
+fun CurrentWorkoutScreen(
+    repository: GymRepository,
+    workoutId: String,
+    showStartPrompt: Boolean,
+    onExit: () -> Unit,
+) {
+    val flow = remember(workoutId) {
+        repository.observeWorkout(workoutId).map<WorkoutWithExercises?, Loadable> { Loadable.Loaded(it) }
+    }
+    val state by flow.collectAsStateWithLifecycle(initialValue = Loadable.Loading)
+    var everLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(workoutId) { repository.refreshNotification(workoutId) }
+
+    when (val s = state) {
+        Loadable.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        is Loadable.Loaded -> {
+            val data = s.value
+            if (data == null) {
+                // A finished workout with nothing logged is cleaned up right away.
+                if (everLoaded) LaunchedEffect(Unit) { onExit() }
+                else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Workout not found.") }
+            } else {
+                SideEffect { everLoaded = true }
+                WorkoutRunner(repository, data, showStartPrompt, onExit)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WorkoutRunner(
+    repository: GymRepository,
+    data: WorkoutWithExercises,
+    showStartPrompt: Boolean,
+    onExit: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    val workout = data.workout
+    val exercises = data.orderedExercises
+    val currentIndex = workout.currentExerciseIndex
+    val current = exercises.getOrNull(currentIndex)
+    val sets = current?.orderedSets.orEmpty()
+    val activeSet = workout.activeSetIndex
+    val restStart = workout.restStartedAt
+    val setStart = workout.setTimerStartedAt
+    val now by rememberNow(ticking = restStart != null || setStart != null)
+    var promptVisible by rememberSaveable { mutableStateOf(showStartPrompt) }
+    val showPrompt = promptVisible && restStart == null && setStart == null && !workout.complete && current != null
+
+    val history by remember(current?.exercise?.exerciseId, current?.exercise?.name) {
+        repository.observeLastExecutions(current?.exercise?.exerciseId, current?.exercise?.name.orEmpty())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    if (workout.complete) {
+        LaunchedEffect(Unit) {
+            delay(1200)
+            onExit()
+        }
+    }
+
+    // Keep the active set in view.
+    val listState = rememberLazyListState()
+    val firstSetItem = 1 + (if (currentIndex > 0) 1 else 0) + 1
+    LaunchedEffect(currentIndex, activeSet) {
+        if (current != null && sets.isNotEmpty()) listState.animateScrollToItem(firstSetItem + activeSet.coerceAtMost(sets.size - 1))
+    }
+
+    Scaffold(
+        topBar = {
+            GymTopBar("▶️ Current Workout", actions = { TextButton(onClick = onExit) { Text("Exit") } })
+        },
+        bottomBar = {
+            if (restStart != null && !workout.complete && !showPrompt) {
+                RestBar(elapsedSeconds = (now - restStart) / 1000) { scope.launch { repository.startNextSet(workout.id) } }
+            }
+        },
+    ) { padding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("📅 ${workout.date}")
+                    Text("⏱️ ${workout.time}")
+                }
+            }
+            if (currentIndex > 0) {
+                item {
+                    NameQueue("Previous", exercises.take(currentIndex).map { it.exercise.name })
+                }
+            }
+            if (current == null) {
+                item { Text("No exercises in this workout.") }
+            } else {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Current exercise", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(current.exercise.name, style = MaterialTheme.typography.headlineSmall,
+                                    modifier = Modifier.weight(1f))
+                                Text("${sets.size} sets", fontWeight = FontWeight.Bold)
+                            }
+                            if (current.exercise.url.isNotBlank()) {
+                                TextButton(onClick = { uriHandler.openUri(current.exercise.url) }) { Text("📹 View Video") }
+                            }
+                            HistoryHints(history)
+                        }
+                    }
+                }
+                items(sets, key = { it.id }) { set ->
+                    val index = sets.indexOf(set)
+                    SetCard(
+                        set = set,
+                        index = index,
+                        isActive = index == activeSet && !workout.complete,
+                        isDone = index < activeSet || workout.complete,
+                        runningSince = if (index == activeSet) setStart else null,
+                        now = now,
+                        onValues = { w, r, n -> scope.launch { repository.updateSetValues(set.id, w, r, n) } },
+                        onDuration = { d -> scope.launch { repository.updateSetDuration(set.id, d) } },
+                        onToggleTimer = { scope.launch { repository.toggleSetTimer(workout.id) } },
+                        onFinish = { scope.launch { repository.finishSet(workout.id, index) } },
+                        onDelete = { scope.launch { repository.deleteSet(workout.id, index) } },
+                    )
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { scope.launch { repository.addSet(workout.id) } }) {
+                            Icon(Icons.Default.Add, null); Text(" Add Set")
+                        }
+                        if (sets.isEmpty()) {
+                            Button(onClick = { scope.launch { repository.skipExercise(workout.id) } }) {
+                                Text(if (currentIndex < exercises.size - 1) "Next exercise" else "Finish workout")
+                            }
+                        }
+                    }
+                }
+            }
+            if (currentIndex < exercises.size - 1) {
+                item { NameQueue("Up Next", exercises.drop(currentIndex + 1).map { it.exercise.name }) }
+            }
+        }
+    }
+
+    if (showPrompt) {
+        Overlay {
+            Text("Ready to start?", style = MaterialTheme.typography.headlineSmall)
+            Text("Your first set is ready.")
+            Button(onClick = {
+                promptVisible = false
+                scope.launch { repository.startNextSet(workout.id) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("▶️ Start First Set") }
+            TextButton(onClick = onExit) { Text("Back to Dashboard") }
+        }
+    }
+    if (workout.complete) {
+        Overlay {
+            Text("✓ Workout Complete", style = MaterialTheme.typography.headlineSmall)
+            Text("Workout saved")
+            Button(onClick = onExit) { Text("Back to Dashboard") }
+        }
+    }
+}
+
+@Composable
+private fun RestBar(elapsedSeconds: Long, onStartNext: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, tonalElevation = 6.dp) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Rest timer", style = MaterialTheme.typography.labelLarge)
+                Text(formatSeconds(elapsedSeconds), fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(onClick = onStartNext) { Text("▶️ Start Next Set") }
+        }
+    }
+}
+
+@Composable
+private fun SetCard(
+    set: SetEntity,
+    index: Int,
+    isActive: Boolean,
+    isDone: Boolean,
+    runningSince: Long?,
+    now: Long,
+    onValues: (Double, Int, String) -> Unit,
+    onDuration: (Int) -> Unit,
+    onToggleTimer: () -> Unit,
+    onFinish: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val liveDuration = set.duration + if (runningSince != null) ((now - runningSince) / 1000).toInt().coerceAtLeast(0) else 0
+    Card(
+        Modifier.fillMaxWidth(),
+        border = if (isActive) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        colors = if (isActive) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        else CardDefaults.cardColors(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Set ${index + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (isActive) {
+                    FilledTonalButton(onClick = onToggleTimer) {
+                        Icon(if (runningSince != null) Icons.Default.Pause else Icons.Default.PlayArrow, null)
+                        Text(" ${formatSeconds(liveDuration.toLong())}")
+                    }
+                }
+            }
+            SetValueFields(
+                key = set.id,
+                weight = set.weight,
+                reps = set.reps,
+                notes = set.notes,
+                notesPlaceholder = "Notes (optional)",
+                onChange = onValues,
+                extra = { modifier ->
+                    var durationText by remember(set.id, set.duration) { mutableStateOf(set.duration.toString()) }
+                    OutlinedTextField(
+                        value = if (runningSince != null) liveDuration.toString() else durationText,
+                        onValueChange = { value ->
+                            durationText = value.filter(Char::isDigit)
+                            onDuration(durationText.toIntOrNull() ?: 0)
+                        },
+                        readOnly = runningSince != null,
+                        label = { Text("Duration (s)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = modifier,
+                    )
+                },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onDelete) { Icon(Icons.Default.Delete, null); Text(" Delete Set") }
+                when {
+                    isActive -> Button(onClick = onFinish, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Check, null); Text(" Finish Set")
+                    }
+                    isDone -> Text("✓ Finished", modifier = Modifier.align(Alignment.CenterVertically),
+                        color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryHints(history: List<PastExecution>) {
+    if (history.isEmpty()) {
+        Text("No previous set", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    history.forEachIndexed { index, execution ->
+        Column {
+            Text(if (index == 0) "Latest workout" else "Previous workout",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(execution.sets.joinToString("   ") { formatSetShort(it) }, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NameQueue(title: String, names: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            names.forEach { SuggestionChip(onClick = {}, label = { Text(it) }) }
+        }
+    }
+}
+
+@Composable
+private fun Overlay(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(Modifier.padding(32.dp)) {
+            Column(
+                Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { content() }
+        }
+    }
+}

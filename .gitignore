@@ -26,3 +26,6 @@ GymTrackerConfigs.txt
 msgsample.txt
 devkey
 devkey.pub
+
+# Android migration export
+gymtracker-export.json

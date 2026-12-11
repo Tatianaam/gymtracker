@@ -1,0 +1,365 @@
+package com.tatiana.gymtracker.data
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.tatiana.gymtracker.parse.LibraryExercise
+import com.tatiana.gymtracker.parse.ParsedSet
+import com.tatiana.gymtracker.parse.ParsedTrainerExercise
+import com.tatiana.gymtracker.parse.TelegramExercise
+import com.tatiana.gymtracker.timer.TimerNotifier
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+/** An exercise being planned in the workout editor (not saved yet). */
+data class DraftExercise(
+    val exerciseId: String?,
+    val name: String,
+    val url: String,
+    val sets: List<ParsedSet>,
+)
+
+data class PastExecution(val completedAt: Long, val sets: List<ParsedSet>)
+
+data class ImportResult(val added: Int, val skippedDuplicates: Int)
+
+class GymRepository(
+    private val context: Context,
+    private val db: GymDatabase,
+) {
+    private val dao = db.dao()
+
+    companion object {
+        /** How many executions of each exercise are kept; older ones are deleted. */
+        const val EXECUTIONS_KEPT = 30
+
+        fun exerciseKey(exerciseId: String?, name: String): String =
+            if (!exerciseId.isNullOrBlank()) "id:$exerciseId" else "name:${name.trim().lowercase()}"
+    }
+
+    // ---------- Profile ----------
+
+    val profile: Flow<ProfileEntity?> = dao.observeProfile()
+
+    suspend fun saveProfile(height: Int, weight: Int, age: Int) =
+        dao.upsertProfile(ProfileEntity(height = height, weight = weight, age = age))
+
+    // ---------- Exercise library ----------
+
+    val exercises: Flow<List<ExerciseEntity>> = dao.observeExercises()
+
+    suspend fun libraryForMatching(): List<LibraryExercise> =
+        dao.allExercises().map { LibraryExercise(it.id, it.name, it.url) }
+
+    /** Adds exercises from a Telegram list. Names already in the library are skipped. */
+    suspend fun importTelegramExercises(items: List<TelegramExercise>): ImportResult {
+        val now = System.currentTimeMillis()
+        return addToLibrary(items.map {
+            ExerciseEntity(UUID.randomUUID().toString(), it.name, it.url, isCustom = true, createdAt = now)
+        })
+    }
+
+    /**
+     * Imports the JSON file made by scripts/export-firestore.cjs:
+     * {"exercises": [{"id", "name", "url", "createdAt"}]}
+     */
+    suspend fun importExerciseBackup(json: String): ImportResult {
+        val root = JSONObject(json)
+        val array = root.getJSONArray("exercises")
+        val now = System.currentTimeMillis()
+        val items = (0 until array.length()).mapNotNull { index ->
+            val item = array.getJSONObject(index)
+            val name = item.optString("name").trim()
+            if (name.isEmpty()) return@mapNotNull null
+            ExerciseEntity(
+                id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                name = name,
+                url = item.optString("url"),
+                isCustom = true,
+                createdAt = item.optLong("createdAt", now),
+            )
+        }
+        return addToLibrary(items)
+    }
+
+    private suspend fun addToLibrary(items: List<ExerciseEntity>): ImportResult = db.withTransaction {
+        val existing = dao.allExercises()
+        val seenNames = existing.map { it.name.lowercase() }.toMutableSet()
+        val seenIds = existing.map { it.id }.toMutableSet()
+        val toInsert = items.filter { item ->
+            val fresh = item.id !in seenIds && seenNames.add(item.name.lowercase())
+            if (fresh) seenIds += item.id
+            fresh
+        }
+        dao.insertExercises(toInsert)
+        ImportResult(added = toInsert.size, skippedDuplicates = items.size - toInsert.size)
+    }
+
+    suspend fun saveImportErrors(unmatched: List<ParsedTrainerExercise>) {
+        if (unmatched.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val date = dateFormat().format(Date(now))
+        dao.insertImportErrors(unmatched.map {
+            ImportErrorEntity(originalName = it.originalName, repsInfo = it.repsInfo, workoutDate = date, createdAt = now)
+        })
+    }
+
+    // ---------- Workouts ----------
+
+    /** Latest workout, if it can still be continued. */
+    val continuableWorkout: Flow<WorkoutEntity?> = dao.observeLatestWorkout().map { latest ->
+        latest?.takeIf {
+            !it.complete && (it.status == WorkoutStatus.PLANNED || it.status == WorkoutStatus.IN_PROGRESS)
+        }
+    }
+
+    suspend fun recentWorkouts(limit: Int = 3): List<WorkoutWithExercises> = dao.recentWorkouts(limit)
+
+    fun observeWorkout(id: String): Flow<WorkoutWithExercises?> = dao.observeWorkoutWithExercises(id)
+
+    fun observeLastExecutions(exerciseId: String?, name: String, limit: Int = 2): Flow<List<PastExecution>> =
+        dao.observeExecutions(exerciseKey(exerciseId, name), limit).map { list ->
+            list.map { PastExecution(it.completedAt, setsFromJson(it.setsJson)) }
+        }
+
+    /** Saves a new workout; returns its id. */
+    suspend fun createWorkout(
+        date: String,
+        time: String,
+        createdAt: Long,
+        exercises: List<DraftExercise>,
+        start: Boolean,
+    ): String {
+        val id = "workout_${System.currentTimeMillis()}"
+        db.withTransaction {
+            dao.insertWorkout(
+                WorkoutEntity(
+                    id = id,
+                    date = date,
+                    time = time,
+                    createdAt = createdAt,
+                    status = if (start) WorkoutStatus.IN_PROGRESS else WorkoutStatus.PLANNED,
+                    complete = false,
+                )
+            )
+            exercises.forEachIndexed { position, exercise ->
+                val weId = dao.insertWorkoutExercise(
+                    WorkoutExerciseEntity(
+                        workoutId = id,
+                        position = position,
+                        exerciseId = exercise.exerciseId,
+                        name = exercise.name,
+                        url = exercise.url,
+                    )
+                )
+                dao.insertSets(exercise.sets.mapIndexed { setPosition, set ->
+                    SetEntity(
+                        workoutExerciseId = weId,
+                        position = setPosition,
+                        weight = set.weight,
+                        reps = set.reps,
+                        duration = set.duration,
+                        notes = set.notes,
+                    )
+                })
+            }
+        }
+        return id
+    }
+
+    // ---------- Running a workout ----------
+    // Every change re-reads the workout inside a transaction, then refreshes the timer notification.
+
+    private suspend fun mutate(workoutId: String, block: suspend (WorkoutWithExercises, Long) -> Unit) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val workout = dao.getWorkoutWithExercises(workoutId) ?: return@withTransaction
+            block(workout, now)
+        }
+        refreshNotification(workoutId)
+    }
+
+    suspend fun refreshNotification(workoutId: String) {
+        TimerNotifier.update(context, dao.getWorkoutWithExercises(workoutId))
+    }
+
+    /** Ends the rest and starts the active set's timer. */
+    suspend fun startNextSet(workoutId: String) = mutate(workoutId) { w, now ->
+        dao.updateWorkout(
+            w.workout.copy(
+                restStartedAt = null,
+                setTimerStartedAt = w.workout.setTimerStartedAt ?: now,
+                status = WorkoutStatus.IN_PROGRESS,
+            )
+        )
+    }
+
+    /** Pauses or resumes the active set's timer. */
+    suspend fun toggleSetTimer(workoutId: String) = mutate(workoutId) { w, now ->
+        val started = w.workout.setTimerStartedAt
+        if (started != null) {
+            commitSetTimer(w, now)
+            dao.updateWorkout(w.workout.copy(setTimerStartedAt = null))
+        } else {
+            dao.updateWorkout(
+                w.workout.copy(setTimerStartedAt = now, restStartedAt = null, status = WorkoutStatus.IN_PROGRESS)
+            )
+        }
+    }
+
+    suspend fun updateSetValues(setId: Long, weight: Double, reps: Int, notes: String) =
+        dao.updateSetValues(setId, weight, reps, notes)
+
+    suspend fun updateSetDuration(setId: Long, duration: Int) = dao.updateSetDuration(setId, duration)
+
+    suspend fun addSet(workoutId: String) = mutate(workoutId) { w, _ ->
+        val current = w.orderedExercises.getOrNull(w.workout.currentExerciseIndex) ?: return@mutate
+        dao.insertSet(SetEntity(workoutExerciseId = current.exercise.id, position = current.sets.size))
+    }
+
+    suspend fun finishSet(workoutId: String, setIndex: Int) = mutate(workoutId) { w, now ->
+        if (setIndex != w.workout.activeSetIndex) return@mutate
+        val current = w.orderedExercises.getOrNull(w.workout.currentExerciseIndex) ?: return@mutate
+        val sets = commitSetTimer(w, now)
+        if (setIndex < current.sets.size - 1) {
+            dao.updateWorkout(
+                w.workout.copy(
+                    activeSetIndex = setIndex + 1,
+                    restStartedAt = now,
+                    setTimerStartedAt = null,
+                    status = WorkoutStatus.IN_PROGRESS,
+                )
+            )
+        } else {
+            saveExecution(w.workout.id, current.exercise, sets, now)
+            advanceExercise(w, now)
+        }
+    }
+
+    /** "Finish set" from the notification. */
+    suspend fun finishActiveSet(workoutId: String) {
+        val workout = dao.getWorkoutWithExercises(workoutId)?.workout ?: return
+        finishSet(workoutId, workout.activeSetIndex)
+    }
+
+    /** Moves on when the current exercise has no sets. */
+    suspend fun skipExercise(workoutId: String) = mutate(workoutId) { w, now ->
+        advanceExercise(w, now)
+    }
+
+    suspend fun deleteSet(workoutId: String, setIndex: Int) = mutate(workoutId) { w, now ->
+        val current = w.orderedExercises.getOrNull(w.workout.currentExerciseIndex) ?: return@mutate
+        val sets = current.orderedSets
+        val target = sets.getOrNull(setIndex) ?: return@mutate
+        val active = w.workout.activeSetIndex
+
+        dao.deleteSet(target.id)
+        val remaining = sets.filterIndexed { index, _ -> index != setIndex }
+        remaining.forEachIndexed { position, set -> dao.updateSetPosition(set.id, position) }
+
+        when {
+            setIndex != active -> {
+                if (setIndex < active) dao.updateWorkout(w.workout.copy(activeSetIndex = active - 1))
+            }
+            // The active set was deleted: behave like the web app.
+            setIndex < sets.size - 1 -> dao.updateWorkout(
+                w.workout.copy(restStartedAt = now, setTimerStartedAt = null)
+            )
+            else -> {
+                if (remaining.isNotEmpty()) {
+                    saveExecution(w.workout.id, current.exercise, remaining.map { it.toParsed() }, now)
+                }
+                advanceExercise(w, now)
+            }
+        }
+    }
+
+    /** Goes to the next exercise (with a rest), or completes the workout after the last one. */
+    private suspend fun advanceExercise(w: WorkoutWithExercises, now: Long) {
+        val next = w.workout.currentExerciseIndex + 1
+        if (next < w.exercises.size) {
+            dao.updateWorkout(
+                w.workout.copy(
+                    currentExerciseIndex = next,
+                    activeSetIndex = 0,
+                    restStartedAt = now,
+                    setTimerStartedAt = null,
+                    status = WorkoutStatus.IN_PROGRESS,
+                    complete = false,
+                )
+            )
+        } else {
+            dao.updateWorkout(
+                w.workout.copy(
+                    restStartedAt = null,
+                    setTimerStartedAt = null,
+                    status = WorkoutStatus.COMPLETED,
+                    complete = true,
+                    completedAt = now,
+                )
+            )
+            dao.deleteWorkoutsWithoutExecutions()
+        }
+    }
+
+    /**
+     * Adds the running set timer's time to the active set's duration.
+     * Returns the current exercise's sets with that duration applied.
+     */
+    private suspend fun commitSetTimer(w: WorkoutWithExercises, now: Long): List<ParsedSet> {
+        val current = w.orderedExercises.getOrNull(w.workout.currentExerciseIndex) ?: return emptyList()
+        val sets = current.orderedSets
+        val started = w.workout.setTimerStartedAt
+        val active = sets.getOrNull(w.workout.activeSetIndex)
+        if (started == null || active == null) return sets.map { it.toParsed() }
+        val elapsed = ((now - started) / 1000).toInt().coerceAtLeast(0)
+        val newDuration = active.duration + elapsed
+        dao.updateSetDuration(active.id, newDuration)
+        return sets.map { if (it.id == active.id) it.copy(duration = newDuration).toParsed() else it.toParsed() }
+    }
+
+    private suspend fun saveExecution(
+        workoutId: String,
+        exercise: WorkoutExerciseEntity,
+        sets: List<ParsedSet>,
+        now: Long,
+    ) {
+        if (sets.isEmpty()) return
+        val key = exerciseKey(exercise.exerciseId, exercise.name)
+        dao.insertExecution(
+            ExecutionEntity(
+                workoutId = workoutId,
+                exerciseKey = key,
+                exerciseId = exercise.exerciseId,
+                exerciseName = exercise.name.trim(),
+                completedAt = now,
+                setsJson = setsToJson(sets),
+            )
+        )
+        dao.pruneExecutions(key, EXECUTIONS_KEPT)
+        dao.deleteWorkoutsWithoutExecutions()
+    }
+
+    private fun SetEntity.toParsed() = ParsedSet(weight, reps, duration, notes)
+
+    private fun setsToJson(sets: List<ParsedSet>): String = JSONArray().apply {
+        sets.forEach {
+            put(JSONObject().put("weight", it.weight).put("reps", it.reps).put("duration", it.duration).put("notes", it.notes))
+        }
+    }.toString()
+
+    private fun setsFromJson(json: String): List<ParsedSet> {
+        val array = JSONArray(json)
+        return (0 until array.length()).map {
+            val o = array.getJSONObject(it)
+            ParsedSet(o.optDouble("weight", 0.0), o.optInt("reps"), o.optInt("duration"), o.optString("notes"))
+        }
+    }
+
+    private fun dateFormat() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+}
