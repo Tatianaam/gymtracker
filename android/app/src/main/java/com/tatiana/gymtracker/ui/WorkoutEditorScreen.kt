@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
@@ -71,6 +74,9 @@ private data class EditorExercise(
     val isUnmatched: Boolean = false,
 )
 
+private val BigButtonModifier = Modifier.height(56.dp)
+private val BigButtonText @Composable get() = MaterialTheme.typography.titleMedium
+
 private var nextKey = 1L
 private fun newKey() = nextKey++
 
@@ -122,21 +128,26 @@ fun WorkoutEditorScreen(
         topBar = { GymTopBar("💪 Log Workout", onBack = onBack) },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.Add, null); Text(" Exercise")
+                Column(
+                    Modifier
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { showPicker = true }, modifier = BigButtonModifier.weight(1f)) {
+                            Icon(Icons.Default.Add, null); Text(" Exercise", style = BigButtonText)
                         }
-                        OutlinedButton(onClick = { showTrainer = true }, modifier = Modifier.weight(1f)) {
-                            Text("📋 Trainer msg")
+                        OutlinedButton(onClick = { showTrainer = true }, modifier = BigButtonModifier.weight(1f)) {
+                            Icon(Icons.Default.ContentPaste, null); Text(" Trainer message", style = BigButtonText)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { save(false) }, enabled = !saving, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.Save, null); Text(if (saving) " Saving..." else " Save")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { save(false) }, enabled = !saving, modifier = BigButtonModifier.weight(1f)) {
+                            Icon(Icons.Default.Save, null); Text(if (saving) " Saving..." else " Save", style = BigButtonText)
                         }
-                        Button(onClick = { save(true) }, enabled = !saving, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.PlayArrow, null); Text(if (saving) " Saving..." else " Start")
+                        Button(onClick = { save(true) }, enabled = !saving, modifier = BigButtonModifier.weight(1f)) {
+                            Icon(Icons.Default.PlayArrow, null); Text(if (saving) " Saving..." else " Start", style = BigButtonText)
                         }
                     }
                 }
@@ -287,7 +298,7 @@ private fun TrainerMessageDialog(
                 value = text,
                 onValueChange = { text = it },
                 placeholder = {
-                    Text("Paste trainer's message here...\n\nExample:\n1. Подтягивания с резиной 1*12, без резинки 2*макс\n2. Жим гантелей сидя 4*15,12,12,12")
+                    Text("Paste trainer's message here...")
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -331,7 +342,7 @@ private fun TrainerMessageDialog(
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             Card(Modifier.fillMaxWidth()) {
                 Text(
-                    "📝 Format:\n1. Exercise name 4*15,12,10,8\n2. Another exercise 3*20\n3. Exercise 1*макс, 2*8\nСет: exercise A 3*10 + exercise B 3*12",
+                    "📝 Format (day titles and cardio lines are skipped):\n1. Exercise (https://t.me/...) — 4×10–12\n2. Exercise — 4×15, 12, 10, 10.\n3. Exercise — 4×макс.\n4. Сет:\n • Exercise A — 4×20.\n • Exercise B — 4×15.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp),
                 )

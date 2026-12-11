@@ -91,4 +91,69 @@ class TelegramParsersTest {
         assertEquals("c", findBestMatch("ТЯГА КАНТОВ К ГРУДИ", library)?.id)
         assertNull(findBestMatch("присед", library))
     }
+
+    private val sample = """
+        День 3 — Верх
+        Кардио 10 минут, суставная разминка.
+        1. Подтягивания на резинке (https://t.me/c/2120489647/33?utm_source=chatgpt.com) — 4×10–12
+        2. Отжимания от пола (https://t.me/c/2120489647/133?utm_source=chatgpt.com) — 4×макс.
+        3. Тяга штанги к поясу (https://t.me/c/2120489647/39?utm_source=chatgpt.com) — 4×15, 12, 10, 10.
+        4. Жим от груди в Хаммере (https://t.me/c/2120489647/139?utm_source=chatgpt.com) — 4×15, 12, 12, 12.
+        5. Рычажная тяга (https://t.me/c/2120489647/41?utm_source=chatgpt.com) — 4×15, 12, 12, 12.
+        6. Французский жим с гантелями (https://t.me/c/2120489647/173?utm_source=chatgpt.com) — 4×15, 15, 12, 12.
+
+        День 4 — Ноги
+        Кардио 10 минут. Суставная разминка, комплекс на мобильность грудного отдела и плечевых суставов.
+        1. Сгибание ног в тренажёре лёжа (https://t.me/c/2120489647/88?utm_source=chatgpt.com) — 5×20, 15, 15, 12, 12.
+        2. Приседания в Смите (https://t.me/c/2120489647/58?utm_source=chatgpt.com) — 5×20, 15, 12, 10, 10.
+        3. Румынская тяга со штангой (https://t.me/c/2120489647/68?utm_source=chatgpt.com) — 5×15, 12, 10, 10, 10.
+        4. Сет:
+         • Разведение ног в тренажёре (https://t.me/c/2120489647/90?utm_source=chatgpt.com) — 4×20.
+
+         • Экстензия с акцентом на ягодичные (https://t.me/c/2120489647/100?utm_source=chatgpt.com) — 4×15.
+    """.trimIndent()
+
+    private val telegramLibrary = listOf(
+        LibraryExercise("pull", "Подтягивания в гравитроне", "https://t.me/c/2120489647/33"),
+        LibraryExercise("rdl", "Румынская тяга со штангой", "https://t.me/c/2120489647/68"),
+    )
+
+    @Test
+    fun newFormat_onlyExercisesWithSets() {
+        val result = parseTrainerMessage(sample, telegramLibrary)
+        assertEquals(
+            listOf(
+                "Подтягивания в гравитроне", "Отжимания от пола", "Тяга штанги к поясу",
+                "Жим от груди в Хаммере", "Рычажная тяга", "Французский жим с гантелями",
+                "Сгибание ног в тренажёре лёжа", "Приседания в Смите", "Румынская тяга со штангой",
+                "Разведение ног в тренажёре", "Экстензия с акцентом на ягодичные",
+            ),
+            result.map { it.name },
+        )
+    }
+
+    @Test
+    fun newFormat_setsAndReps() {
+        val result = parseTrainerMessage(sample, telegramLibrary).associateBy { it.name }
+        val pullUps = result.getValue("Подтягивания в гравитроне").sets
+        assertEquals(4, pullUps.size)
+        assertTrue(pullUps.all { it.reps == 12 && it.notes == "10–12 reps" })
+        assertEquals(List(4) { MAX_REPS_PLACEHOLDER }, result.getValue("Отжимания от пола").sets.map { it.reps })
+        assertEquals(listOf(15, 12, 10, 10), result.getValue("Тяга штанги к поясу").sets.map { it.reps })
+        assertEquals(listOf(20, 15, 12, 10, 10), result.getValue("Приседания в Смите").sets.map { it.reps })
+        assertEquals(List(4) { 20 }, result.getValue("Разведение ног в тренажёре").sets.map { it.reps })
+        assertEquals(List(4) { 15 }, result.getValue("Экстензия с акцентом на ягодичные").sets.map { it.reps })
+    }
+
+    @Test
+    fun newFormat_matchesByLinkAndCleansLinks() {
+        val result = parseTrainerMessage(sample, telegramLibrary)
+        val pullUps = result.first()
+        assertEquals("pull", pullUps.exerciseId)
+        assertTrue(!pullUps.isUnmatched)
+        assertEquals("rdl", result.first { it.name == "Румынская тяга со штангой" }.exerciseId)
+        val pushUps = result.first { it.name == "Отжимания от пола" }
+        assertTrue(pushUps.isUnmatched)
+        assertEquals("https://t.me/c/2120489647/133", pushUps.url)
+    }
 }
