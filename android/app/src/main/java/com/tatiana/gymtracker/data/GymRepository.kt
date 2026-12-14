@@ -315,6 +315,9 @@ class GymRepository(
 
     suspend fun updateSetDuration(setId: Long, duration: Int) = dao.updateSetDuration(setId, duration)
 
+    /** Weight typed into the notification. */
+    suspend fun updateSetWeight(setId: Long, weight: Double) = dao.updateSetWeight(setId, weight)
+
     suspend fun addSet(workoutId: String) = mutate(workoutId) { w, _ ->
         val current = w.orderedExercises.getOrNull(w.workout.currentExerciseIndex) ?: return@mutate
         dao.insertSet(SetEntity(workoutExerciseId = current.exercise.id, position = current.sets.size))

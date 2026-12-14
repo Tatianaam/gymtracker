@@ -59,6 +59,10 @@ object TimerNotifier {
 
         val rest = workout.restStartedAt
         val setStart = workout.setTimerStartedAt
+        val sets = current?.orderedSets.orEmpty()
+        val activeSet = sets.getOrNull(workout.activeSetIndex)
+        val setLabel = "set $setNumber of ${sets.size}"
+        val setInfo = activeSet?.let(::describeSet).orEmpty()
         val title: String
         val text: String
         val chronometerBase: Long
@@ -66,14 +70,13 @@ object TimerNotifier {
         when {
             rest != null -> {
                 title = "Rest"
-                text = "Next: $exerciseName · set $setNumber"
+                text = "Next: $exerciseName · $setLabel" + if (setInfo.isNotEmpty()) "\n$setInfo" else ""
                 chronometerBase = rest
                 action = action(context, TimerActionReceiver.ACTION_START_NEXT_SET, workout.id, "Start next set")
             }
             setStart != null -> {
-                val activeSet = current?.orderedSets?.getOrNull(workout.activeSetIndex)
-                title = "$exerciseName · set $setNumber"
-                text = "Set in progress"
+                title = "$exerciseName · $setLabel"
+                text = setInfo.ifEmpty { "Set in progress" }
                 // Continue from the time already logged for this set.
                 chronometerBase = setStart - (activeSet?.duration ?: 0) * 1000L
                 action = action(context, TimerActionReceiver.ACTION_FINISH_SET, workout.id, "Finish set")
@@ -101,7 +104,7 @@ object TimerNotifier {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_timer)
             .setContentTitle(title)
-            .setContentText(text)
+            .setContentText(text.substringBefore('\n'))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setWhen(chronometerBase)
             .setShowWhen(true)
@@ -113,10 +116,48 @@ object TimerNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(contentIntent)
             .addAction(action)
+            .apply { if (activeSet != null) addAction(weightInput(context, workout.id, activeSet.id)) }
             .addExtras(android.os.Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+    }
+
+    /** "12 reps (10–12) · weight 40" for the set shown in the notification. */
+    private fun describeSet(set: com.tatiana.gymtracker.data.SetEntity): String {
+        val reps = when {
+            set.target == "max" && set.reps == 0 -> "max reps"
+            set.target == "max" -> "${set.reps} reps (max)"
+            set.target.isNotEmpty() -> "${set.reps} reps (${set.target})"
+            set.reps > 0 -> "${set.reps} reps"
+            else -> ""
+        }
+        val weight = if (set.weight > 0) "weight ${formatWeight(set.weight)}" else "no weight yet"
+        return listOf(reps, weight).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
+    private fun formatWeight(weight: Double): String =
+        if (weight % 1.0 == 0.0) weight.toLong().toString() else weight.toString()
+
+    /** "Weight" button that opens a small text box right in the notification. */
+    private fun weightInput(context: Context, workoutId: String, setId: Long): NotificationCompat.Action {
+        val intent = Intent(context, TimerActionReceiver::class.java).apply {
+            action = TimerActionReceiver.ACTION_SET_WEIGHT
+            putExtra(EXTRA_WORKOUT_ID, workoutId)
+            putExtra(TimerActionReceiver.EXTRA_SET_ID, setId)
+        }
+        // A reply box needs a mutable PendingIntent so Android can add the typed text.
+        val pending = PendingIntent.getBroadcast(
+            context, 3001, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        val input = androidx.core.app.RemoteInput.Builder(TimerActionReceiver.KEY_WEIGHT)
+            .setLabel("Weight")
+            .build()
+        return NotificationCompat.Action.Builder(0, "Weight", pending)
+            .addRemoteInput(input)
+            .setAllowGeneratedReplies(false)
+            .build()
     }
 
     private fun action(context: Context, action: String, workoutId: String, label: String): NotificationCompat.Action {

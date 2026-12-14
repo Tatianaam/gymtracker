@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,12 @@ fun SetValueFields(
     var weightText by remember(key) { mutableStateOf(if (weight == 0.0) "" else formatWeight(weight)) }
     var repsText by remember(key) { mutableStateOf(if (reps == 0) "" else reps.toString()) }
     var notesText by remember(key) { mutableStateOf(notes) }
+
+    LaunchedEffect(weight) {
+        if ((weightText.replace(',', '.').toDoubleOrNull() ?: 0.0) != weight) {
+            weightText = if (weight == 0.0) "" else formatWeight(weight)
+        }
+    }
 
     fun report() = onChange(
         weightText.replace(',', '.').toDoubleOrNull() ?: 0.0,

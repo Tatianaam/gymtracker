@@ -63,6 +63,9 @@ interface GymDao {
     @Query("UPDATE sets SET weight = :weight, reps = :reps, notes = :notes WHERE id = :id")
     suspend fun updateSetValues(id: Long, weight: Double, reps: Int, notes: String)
 
+    @Query("UPDATE sets SET weight = :weight WHERE id = :id")
+    suspend fun updateSetWeight(id: Long, weight: Double)
+
     @Query("UPDATE sets SET duration = :duration WHERE id = :id")
     suspend fun updateSetDuration(id: Long, duration: Int)
 

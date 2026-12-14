@@ -55,7 +55,7 @@ class GymRepositoryTest {
 
         repo.startNextSet(id)
         assertNotNull(load(id).workout.setTimerStartedAt)
-        assertEquals("Squat · set 1", timerNotification()!!.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Squat · set 1 of 2", timerNotification()!!.extras.getString(Notification.EXTRA_TITLE))
 
         repo.finishSet(id, 0)
         var w = load(id).workout
@@ -382,5 +382,33 @@ class GymRepositoryTest {
         repo.startNextSet(id)
         repo.stopWorkout(id)
         assertNull(db.dao().getWorkoutWithExercises(id))
+    }
+
+    @Test
+    fun notificationShowsRepsAndHasWeightBox() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(DraftExercise(null, "Squat", "", listOf(
+            ParsedSet(weight = 40.0, reps = 12),
+            ParsedSet(reps = 12, target = "10–12"),
+        ))), start = true)
+        repo.startNextSet(id)
+        var n = timerNotification()!!
+        assertEquals("Squat · set 1 of 2", n.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("12 reps · weight 40", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals(listOf("Finish set", "Weight"), n.actions.map { it.title.toString() })
+        assertNotNull(n.actions[1].remoteInputs?.singleOrNull())
+
+        repo.finishSet(id, 0)
+        n = timerNotification()!!
+        assertEquals("Rest", n.extras.getString(Notification.EXTRA_TITLE))
+        assertTrue(n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+            .endsWith("12 reps (10–12) · no weight yet"))
+        assertEquals(listOf("Start next set", "Weight"), n.actions.map { it.title.toString() })
+
+        // Typing 42.5 in the notification's box updates the upcoming set.
+        val nextSet = load(id).orderedExercises.single().orderedSets[1]
+        repo.updateSetWeight(nextSet.id, 42.5)
+        repo.refreshNotification(id)
+        assertTrue(timerNotification()!!.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+            .endsWith("weight 42.5"))
     }
 }

@@ -261,6 +261,7 @@ private fun WorkoutRunner(
                         isActive = index == activeSet && !workout.complete,
                         isDone = index < activeSet || workout.complete,
                         expanded = set.id in openSets,
+                        resting = restStart != null,
                         onToggleExpanded = { if (!openSets.remove(set.id)) openSets.add(set.id) },
                         runningSince = if (index == activeSet) setStart else null,
                         now = now,
@@ -345,17 +346,30 @@ private fun WorkoutRunner(
     }
 }
 
+private val BrightRed = Color(0xFFFF1A1A)
+
+/** Bright green for the one button to press now ("Start next set", or "Finish set" while the set runs). */
+private val GoGreen = Color(0xFF00C853)
+
+@Composable
+private fun goButtonColors() = androidx.compose.material3.ButtonDefaults.buttonColors(
+    containerColor = GoGreen,
+    contentColor = Color.White,
+)
+
 /** Rest time (red) and "Start next set", as two boxes of the same size side by side. */
 @Composable
 private fun RestTimerRow(elapsedSeconds: Long, paused: Boolean, onStartNext: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     val boxModifier = Modifier.height(80.dp)
-    val red = if (paused) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.error
+    // Bright red numbers (gray while paused), the same in light and dark mode.
+    val red = if (paused) MaterialTheme.colorScheme.outline else BrightRed
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
             shape = shape,
-            color = red,
-            contentColor = MaterialTheme.colorScheme.onError,
+            color = red.copy(alpha = 0.10f),
+            contentColor = red,
+            border = BorderStroke(2.dp, red),
             modifier = boxModifier.weight(1f),
         ) {
             Column(
@@ -364,13 +378,17 @@ private fun RestTimerRow(elapsedSeconds: Long, paused: Boolean, onStartNext: () 
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(if (paused) "Rest · paused" else "Rest", style = MaterialTheme.typography.labelLarge)
-                Text(formatSeconds(elapsedSeconds), fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                Text(formatSeconds(elapsedSeconds), fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
-        Button(onClick = onStartNext, shape = shape, modifier = boxModifier.weight(1f)) {
+        Button(onClick = onStartNext, shape = shape, modifier = boxModifier.weight(1f), colors = goButtonColors()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null)
-                Text(if (paused) "Resume" else "Start next set", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (paused) "Resume" else "Start next set",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
@@ -384,6 +402,8 @@ private fun SetCard(
     isDone: Boolean,
     expanded: Boolean,
     onToggleExpanded: (() -> Unit)?,
+    /** True during rest: "Finish set" is then pale, since "Start next set" is the next step. */
+    resting: Boolean = false,
     runningSince: Long?,
     now: Long,
     onValues: (Double, Int, String) -> Unit,
@@ -453,8 +473,17 @@ private fun SetCard(
                     OutlinedButton(onClick = onDelete) { Icon(Icons.Default.Delete, null); Text(" Delete Set") }
                 }
                 when {
-                    isActive -> Button(onClick = onFinish, modifier = Modifier.weight(1f)) {
+                    isActive && resting -> OutlinedButton(
+                        onClick = onFinish,
+                        modifier = Modifier.weight(1f),
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        ),
+                    ) {
                         Icon(Icons.Default.Check, null); Text(" Finish Set")
+                    }
+                    isActive -> Button(onClick = onFinish, modifier = Modifier.weight(1f).height(52.dp), colors = goButtonColors()) {
+                        Icon(Icons.Default.Check, null); Text(" Finish Set", fontWeight = FontWeight.Bold)
                     }
                     isDone -> Text("✓ Finished", modifier = Modifier.align(Alignment.CenterVertically),
                         color = MaterialTheme.colorScheme.primary)
