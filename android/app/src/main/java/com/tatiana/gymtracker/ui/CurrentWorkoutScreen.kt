@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -177,7 +178,7 @@ private fun WorkoutRunner(
 
     Scaffold(
         topBar = {
-            GymTopBar("▶️ Current Workout", actions = { TextButton(onClick = onExit) { Text("Exit") } })
+            CompactTopBar(onExit)
         },
     ) { padding ->
         LazyColumn(
@@ -347,6 +348,24 @@ private fun WorkoutRunner(
 }
 
 private val BrightRed = Color(0xFFFF1A1A)
+
+/** Slim top bar: the title is about the size of the Exit button. */
+@Composable
+private fun CompactTopBar(onExit: () -> Unit) {
+    Surface {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(44.dp)
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("▶️ Current Workout", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = onExit) { Text("Exit") }
+        }
+    }
+}
 
 /** Bright green for the one button to press now ("Start next set", or "Finish set" while the set runs). */
 private val GoGreen = Color(0xFF00C853)
