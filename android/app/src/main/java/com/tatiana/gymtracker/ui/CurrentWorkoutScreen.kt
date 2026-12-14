@@ -311,13 +311,11 @@ private fun WorkoutRunner(
                                 contentColor = MaterialTheme.colorScheme.error,
                             ),
                         ) {
-                            Icon(Icons.Default.Stop, null); Text(" Stop workout")
+                            Icon(Icons.Default.Stop, null); Text(" Stop")
                         }
-                    }
-                }
-                item {
-                    OutlinedButton(onClick = { showAllExercises = true }) {
-                        Icon(Icons.AutoMirrored.Filled.List, null); Text(" All")
+                        OutlinedButton(onClick = { showAllExercises = true }) {
+                            Icon(Icons.AutoMirrored.Filled.List, null); Text(" All")
+                        }
                     }
                 }
             }
