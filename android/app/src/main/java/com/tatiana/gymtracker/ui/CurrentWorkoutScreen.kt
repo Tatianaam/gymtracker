@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -314,7 +317,7 @@ private fun WorkoutRunner(
                 }
                 item {
                     OutlinedButton(onClick = { showAllExercises = true }) {
-                        Icon(Icons.AutoMirrored.Filled.List, null); Text(" All exercises")
+                        Icon(Icons.AutoMirrored.Filled.List, null); Text(" All")
                     }
                 }
             }
@@ -322,37 +325,7 @@ private fun WorkoutRunner(
     }
 
     if (showAllExercises) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showAllExercises = false },
-            title = { Text("All exercises") },
-            text = {
-                Column(
-                    Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    exercises.forEachIndexed { i, ex ->
-                        val status = when {
-                            i < currentIndex -> "✓"
-                            i == currentIndex -> "▶"
-                            else -> "${i + 1}."
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(status, modifier = Modifier.width(28.dp),
-                                color = if (i == currentIndex) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                ex.exercise.name,
-                                modifier = Modifier.weight(1f),
-                                fontWeight = if (i == currentIndex) FontWeight.Bold else FontWeight.Normal,
-                            )
-                            Text("${ex.sets.size} sets", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showAllExercises = false }) { Text("Close") } },
-        )
+        AllExercisesPopup(exercises, currentIndex) { showAllExercises = false }
     }
 
     if (confirmStop) {
@@ -391,6 +364,68 @@ private fun WorkoutRunner(
 }
 
 private val BrightRed = Color(0xFFFF1A1A)
+
+/**
+ * Popup in the middle of the screen with every exercise of the workout.
+ * Closes when you tap outside it or swipe it away in any direction.
+ */
+@Composable
+private fun AllExercisesPopup(
+    exercises: List<com.tatiana.gymtracker.data.WorkoutExerciseWithSets>,
+    currentIndex: Int,
+    onClose: () -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        val closeDistance = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toPx() }
+        Card(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = drag.x
+                    translationY = drag.y
+                    alpha = (1f - drag.getDistance() / (closeDistance * 2)).coerceIn(0.3f, 1f)
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragEnd = {
+                            if (drag.getDistance() > closeDistance) onClose() else drag = androidx.compose.ui.geometry.Offset.Zero
+                        },
+                        onDragCancel = { drag = androidx.compose.ui.geometry.Offset.Zero },
+                    ) { change, amount ->
+                        change.consume()
+                        drag += amount
+                    }
+                },
+            shape = RoundedCornerShape(24.dp),
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("All exercises", style = MaterialTheme.typography.titleMedium)
+                exercises.forEachIndexed { i, ex ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            when {
+                                i < currentIndex -> "✓"
+                                i == currentIndex -> "▶"
+                                else -> "${i + 1}."
+                            },
+                            modifier = Modifier.width(28.dp),
+                            color = if (i == currentIndex) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            ex.exercise.name,
+                            modifier = Modifier.weight(1f),
+                            fontWeight = if (i == currentIndex) FontWeight.Bold else FontWeight.Normal,
+                        )
+                        Text("${ex.sets.size} sets", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** Slim top bar: the title is about the size of the Exit button. */
 @Composable
