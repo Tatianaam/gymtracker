@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.padding
@@ -137,6 +140,7 @@ private fun WorkoutRunner(
     // While paused, timers show the time at which they were paused.
     val now = workout.pausedAt ?: ticking
     var confirmStop by remember { mutableStateOf(false) }
+    var showAllExercises by remember { mutableStateOf(false) }
     var promptVisible by rememberSaveable { mutableStateOf(showStartPrompt) }
     val showPrompt = promptVisible && restStart == null && setStart == null && !workout.complete && current != null
 
@@ -308,8 +312,47 @@ private fun WorkoutRunner(
                         }
                     }
                 }
+                item {
+                    OutlinedButton(onClick = { showAllExercises = true }) {
+                        Icon(Icons.AutoMirrored.Filled.List, null); Text(" All exercises")
+                    }
+                }
             }
         }
+    }
+
+    if (showAllExercises) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showAllExercises = false },
+            title = { Text("All exercises") },
+            text = {
+                Column(
+                    Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    exercises.forEachIndexed { i, ex ->
+                        val status = when {
+                            i < currentIndex -> "✓"
+                            i == currentIndex -> "▶"
+                            else -> "${i + 1}."
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(status, modifier = Modifier.width(28.dp),
+                                color = if (i == currentIndex) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                ex.exercise.name,
+                                modifier = Modifier.weight(1f),
+                                fontWeight = if (i == currentIndex) FontWeight.Bold else FontWeight.Normal,
+                            )
+                            Text("${ex.sets.size} sets", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAllExercises = false }) { Text("Close") } },
+        )
     }
 
     if (confirmStop) {
