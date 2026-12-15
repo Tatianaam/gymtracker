@@ -577,7 +577,14 @@ private fun SetCard(
                     ) {
                         Icon(Icons.Default.Check, null); Text(" Finish Set")
                     }
-                    isActive -> Button(onClick = onFinish, modifier = Modifier.weight(1f).height(52.dp), colors = goButtonColors()) {
+                    isActive -> Button(
+                        onClick = onFinish,
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = BrightRed,
+                            contentColor = Color.White,
+                        ),
+                    ) {
                         Icon(Icons.Default.Check, null); Text(" Finish Set", fontWeight = FontWeight.Bold)
                     }
                     isDone -> Text("✓ Finished", modifier = Modifier.align(Alignment.CenterVertically),
