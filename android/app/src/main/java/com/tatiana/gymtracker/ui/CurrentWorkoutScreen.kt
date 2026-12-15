@@ -533,7 +533,10 @@ private fun SetCard(
                 Text("Set ${index + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (!isActive && onToggleExpanded != null) Icon(Icons.Default.ExpandLess, "Close")
                 if (isActive) {
-                    FilledTonalButton(onClick = onToggleTimer) {
+                    FilledTonalButton(
+                        onClick = onToggleTimer,
+                        colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(contentColor = BrightRed),
+                    ) {
                         Icon(if (runningSince != null) Icons.Default.Pause else Icons.Default.PlayArrow, null)
                         Text(" ${formatSeconds(liveDuration.toLong())}")
                     }
