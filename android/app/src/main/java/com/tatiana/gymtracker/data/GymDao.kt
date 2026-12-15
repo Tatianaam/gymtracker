@@ -85,6 +85,9 @@ interface GymDao {
     @Query("SELECT * FROM executions WHERE exerciseKey = :key ORDER BY completedAt DESC, id DESC LIMIT 1")
     suspend fun latestExecution(key: String): ExecutionEntity?
 
+    @Query("SELECT * FROM executions WHERE exerciseKey = :key AND workoutId != :excludeWorkoutId ORDER BY completedAt DESC, id DESC LIMIT 1")
+    suspend fun latestExecutionOutside(key: String, excludeWorkoutId: String): ExecutionEntity?
+
     /** Keeps only the newest [keep] executions of one exercise. */
     @Query(
         """DELETE FROM executions WHERE exerciseKey = :key AND id NOT IN (

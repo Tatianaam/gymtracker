@@ -273,7 +273,7 @@ private fun WorkoutRunner(
                         onToggleExpanded = { if (!openSets.remove(set.id)) openSets.add(set.id) },
                         runningSince = if (index == activeSet) setStart else null,
                         now = now,
-                        onValues = { w, r, n -> scope.launch { repository.updateSetValues(set.id, w, r, n) } },
+                        onValues = { w, r, n -> scope.launch { repository.updateSetValuesInWorkout(workout.id, set.id, w, r, n) } },
                         onDuration = { d -> scope.launch { repository.updateSetDuration(set.id, d) } },
                         onToggleTimer = { scope.launch { repository.toggleSetTimer(workout.id) } },
                         onFinish = { scope.launch { repository.finishSet(workout.id, index) } },

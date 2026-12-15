@@ -315,8 +315,57 @@ class GymRepository(
 
     suspend fun updateSetDuration(setId: Long, duration: Int) = dao.updateSetDuration(setId, duration)
 
-    /** Weight typed into the notification. */
-    suspend fun updateSetWeight(setId: Long, weight: Double) = dao.updateSetWeight(setId, weight)
+    /** Weight typed into the notification; follows the same fill-in rule as the app. */
+    suspend fun updateSetWeight(workoutId: String, setId: Long, weight: Double) = db.withTransaction {
+        val old = dao.getWorkoutWithExercises(workoutId)
+            ?.exercises?.flatMap { it.sets }?.firstOrNull { it.id == setId } ?: return@withTransaction
+        dao.updateSetWeight(setId, weight)
+        if (old.weight != weight) fillLaterWeights(workoutId, setId, weight)
+    }
+
+    /**
+     * True when the exercise has been done before with some weight (in another workout).
+     * Then its weights come from that history; otherwise weights you type fill the later sets.
+     */
+    suspend fun hasWeightHistory(exerciseId: String?, name: String, excludeWorkoutId: String? = null): Boolean {
+        val key = exerciseKey(exerciseId, name)
+        val last = if (excludeWorkoutId != null) dao.latestExecutionOutside(key, excludeWorkoutId)
+        else dao.latestExecution(key)
+        return last != null && setsFromJson(last.setsJson).any { it.weight > 0 }
+    }
+
+    /** Weight, reps or notes of a set during a workout. A new weight may fill later sets. */
+    suspend fun updateSetValuesInWorkout(workoutId: String, setId: Long, weight: Double, reps: Int, notes: String) =
+        db.withTransaction {
+            val old = dao.getWorkoutWithExercises(workoutId)
+                ?.exercises?.flatMap { it.sets }?.firstOrNull { it.id == setId } ?: return@withTransaction
+            dao.updateSetValues(setId, weight, reps, notes)
+            if (old.weight != weight) fillLaterWeights(workoutId, setId, weight)
+        }
+
+    /**
+     * For an exercise with no weight history: copies [weight] to the sets after [setId] that
+     * aren't finished yet. Earlier and finished sets are never changed.
+     */
+    private suspend fun fillLaterWeights(workoutId: String, setId: Long, weight: Double) {
+        val workout = dao.getWorkoutWithExercises(workoutId) ?: return
+        val exercises = workout.orderedExercises
+        val exIndex = exercises.indexOfFirst { ex -> ex.sets.any { it.id == setId } }
+        if (exIndex < 0) return
+        val exercise = exercises[exIndex]
+        if (hasWeightHistory(exercise.exercise.exerciseId, exercise.exercise.name, workoutId)) return
+        val sets = exercise.orderedSets
+        val position = sets.indexOfFirst { it.id == setId }
+        val firstUnfinished = when {
+            !workout.workout.status.equals(WorkoutStatus.IN_PROGRESS) && !workout.workout.complete -> 0
+            exIndex < workout.workout.currentExerciseIndex || workout.workout.complete -> sets.size
+            exIndex == workout.workout.currentExerciseIndex -> workout.workout.activeSetIndex
+            else -> 0
+        }
+        sets.forEachIndexed { i, set ->
+            if (i > position && i >= firstUnfinished) dao.updateSetWeight(set.id, weight)
+        }
+    }
 
     suspend fun addSet(workoutId: String) = mutate(workoutId) { w, _ ->
         val current = w.orderedExercises.getOrNull(w.workout.currentExerciseIndex) ?: return@mutate

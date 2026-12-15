@@ -406,9 +406,64 @@ class GymRepositoryTest {
 
         // Typing 42.5 in the notification's box updates the upcoming set.
         val nextSet = load(id).orderedExercises.single().orderedSets[1]
-        repo.updateSetWeight(nextSet.id, 42.5)
+        repo.updateSetWeight(id, nextSet.id, 42.5)
         repo.refreshNotification(id)
         assertTrue(timerNotification()!!.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
             .endsWith("weight 42.5"))
+    }
+
+    private suspend fun weights(id: String) = load(id).orderedExercises.single().orderedSets.map { it.weight }
+    private suspend fun setIds(id: String) = load(id).orderedExercises.single().orderedSets.map { it.id }
+
+    @Test
+    fun newExercise_weightFillsLaterSets() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draftZero("Lunge", 12, 12, 12, 12)), start = true)
+        val ids = setIds(id)
+        repo.updateSetValuesInWorkout(id, ids[0], 30.0, 12, "")
+        assertEquals(listOf(30.0, 30.0, 30.0, 30.0), weights(id))
+        repo.updateSetValuesInWorkout(id, ids[1], 35.0, 12, "")
+        assertEquals(listOf(30.0, 35.0, 35.0, 35.0), weights(id))
+        // Changing only reps doesn't touch weights.
+        repo.updateSetValuesInWorkout(id, ids[2], 35.0, 10, "")
+        assertEquals(listOf(30.0, 35.0, 35.0, 35.0), weights(id))
+    }
+
+    @Test
+    fun newExercise_finishedSetsAreNotChanged() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draftZero("Lunge", 12, 12, 12, 12)), start = true)
+        val ids = setIds(id)
+        repo.updateSetValuesInWorkout(id, ids[0], 30.0, 12, "")
+        repo.startNextSet(id); repo.finishSet(id, 0); repo.startNextSet(id); repo.finishSet(id, 1)
+        // Now on set 3. Fixing set 1 fills sets 3 and 4 but leaves finished set 2 alone.
+        repo.updateSetValuesInWorkout(id, ids[0], 25.0, 12, "")
+        assertEquals(listOf(25.0, 30.0, 25.0, 25.0), weights(id))
+    }
+
+    @Test
+    fun notificationWeight_followsSameRule() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draftZero("Lunge", 12, 12, 12)), start = true)
+        repo.updateSetWeight(id, setIds(id)[1], 20.0)
+        assertEquals(listOf(0.0, 20.0, 20.0), weights(id))
+    }
+
+    @Test
+    fun exerciseWithHistory_usesHistoryAndDoesNotFill() = runBlocking {
+        finishWithWeights("Squat", 40.0, 45.0, 50.0)
+        assertTrue(repo.hasWeightHistory(null, "Squat"))
+        assertFalse(repo.hasWeightHistory(null, "Lunge"))
+
+        val id = repo.createWorkout("d", "t", 2L, listOf(draftZero("Squat", 10, 10, 10)), start = true)
+        assertEquals(listOf(40.0, 45.0, 50.0), weights(id))
+        repo.updateSetValuesInWorkout(id, setIds(id)[0], 42.5, 10, "")
+        assertEquals(listOf(42.5, 45.0, 50.0), weights(id))
+    }
+
+    @Test
+    fun bodyweightOnlyHistory_countsAsNoWeightHistory() = runBlocking {
+        finishWithWeights("Pull-up", 0.0, 0.0)
+        assertFalse(repo.hasWeightHistory(null, "Pull-up"))
+        val id = repo.createWorkout("d", "t", 2L, listOf(draftZero("Pull-up", 8, 8, 8)), start = true)
+        repo.updateSetValuesInWorkout(id, setIds(id)[0], 10.0, 8, "")
+        assertEquals(listOf(10.0, 10.0, 10.0), weights(id))
     }
 }

@@ -34,7 +34,7 @@ class TimerActionReceiver : BroadcastReceiver() {
                             ?.getCharSequence(KEY_WEIGHT)?.toString()
                         val weight = typed?.trim()?.replace(',', '.')?.toDoubleOrNull()
                         val setId = intent.getLongExtra(EXTRA_SET_ID, -1L)
-                        if (weight != null && weight >= 0 && setId >= 0) repository.updateSetWeight(setId, weight)
+                        if (weight != null && weight >= 0 && setId >= 0) repository.updateSetWeight(workoutId, setId, weight)
                         // Re-post the notification so the text box closes and shows the new weight.
                         repository.refreshNotification(workoutId)
                     }

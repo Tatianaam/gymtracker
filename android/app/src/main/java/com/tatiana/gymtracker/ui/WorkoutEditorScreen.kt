@@ -74,7 +74,22 @@ private data class EditorExercise(
     val isUnmatched: Boolean = false,
     /** "Did you mean …?" candidate for an exercise not found in the library. */
     val suggestion: com.tatiana.gymtracker.parse.LibraryExercise? = null,
+    /** Done before with weights: weights come from history, typing doesn't fill later sets. */
+    val hasWeightHistory: Boolean = false,
 )
+
+/** A weight typed in one set fills all later sets (only for exercises without weight history). */
+private fun EditorExercise.withWeight(setKey: Long, weight: Double, reps: Int, notes: String): EditorExercise {
+    val position = sets.indexOfFirst { it.key == setKey }
+    val oldWeight = sets.getOrNull(position)?.set?.weight
+    return copy(sets = sets.mapIndexed { i, s ->
+        when {
+            i == position -> s.copy(set = s.set.copy(weight = weight, reps = reps, notes = notes))
+            i > position && !hasWeightHistory && oldWeight != weight -> s.copy(set = s.set.copy(weight = weight))
+            else -> s
+        }
+    })
+}
 
 private val BigButtonModifier = Modifier.height(56.dp)
 private val BigButtonText @Composable get() = MaterialTheme.typography.titleMedium
@@ -198,6 +213,7 @@ fun WorkoutEditorScreen(
                                                     name = suggestion.name,
                                                     url = suggestion.url.ifBlank { exercise.url },
                                                     isUnmatched = false,
+                                                    hasWeightHistory = repository.hasWeightHistory(suggestion.id, suggestion.name),
                                                     suggestion = null,
                                                     sets = exercise.sets.mapIndexed { i, s -> EditorSet(newKey(), s.set.copy(weight = sets[i].weight)) },
                                                 )
@@ -232,16 +248,20 @@ fun WorkoutEditorScreen(
                                 notesPlaceholder = "e.g., negatives, RPE",
                                 target = editorSet.set.target,
                                 onChange = { w, r, n ->
-                                    updateExercise(exIndex) { ex ->
-                                        ex.copy(sets = ex.sets.map {
-                                            if (it.key == editorSet.key) it.copy(set = it.set.copy(weight = w, reps = r, notes = n)) else it
-                                        })
-                                    }
+                                    updateExercise(exIndex) { it.withWeight(editorSet.key, w, r, n) }
                                 },
                             )
                         }
                         TextButton(onClick = {
-                            updateExercise(exIndex) { it.copy(sets = it.sets + EditorSet(newKey(), ParsedSet())) }
+                            scope.launch {
+                                val ex = exercises.firstOrNull { it.key == exercise.key } ?: return@launch
+                                // New set: weight from history, or else the same as the set before it.
+                                val newSet = ParsedSet(weight = if (ex.hasWeightHistory) 0.0 else ex.sets.lastOrNull()?.set?.weight ?: 0.0)
+                                val planned = ex.sets.map { it.set } + newSet
+                                val filled = if (ex.hasWeightHistory) repository.withLastWeights(ex.exerciseId, ex.name, planned) else planned
+                                val index = exercises.indexOfFirst { it.key == ex.key }
+                                if (index >= 0) exercises[index] = ex.copy(sets = ex.sets + EditorSet(newKey(), filled.last()))
+                            }
                         }) { Icon(Icons.Default.Add, null); Text(" Add Set") }
                     }
                 }
@@ -254,7 +274,12 @@ fun WorkoutEditorScreen(
         ExercisePickerDialog(
             repository = repository,
             onSelect = { ex ->
-                exercises += EditorExercise(newKey(), ex.id, ex.name, ex.url, emptyList())
+                scope.launch {
+                    exercises += EditorExercise(
+                        newKey(), ex.id, ex.name, ex.url, emptyList(),
+                        hasWeightHistory = repository.hasWeightHistory(ex.id, ex.name),
+                    )
+                }
                 showPicker = false
             },
             onClose = { showPicker = false },
@@ -363,6 +388,7 @@ private fun TrainerMessageDialog(
                                     sets = sets.map { EditorSet(newKey(), it) },
                                     isUnmatched = p.isUnmatched,
                                     suggestion = p.suggestion,
+                                    hasWeightHistory = repository.hasWeightHistory(p.exerciseId, p.name),
                                 )
                             })
                         }
