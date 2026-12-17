@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -230,11 +234,6 @@ private fun WorkoutRunner(
                                 if (current.exercise.url.isNotBlank()) {
                                     TextButton(onClick = { uriHandler.openUri(current.exercise.url) }) { Text("📹 View Video") }
                                 }
-                                if (currentIndex > 0 && !workout.complete) {
-                                    TextButton(onClick = { pastRequest = currentIndex - 1 }) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Text(" Fix previous")
-                                    }
-                                }
                             }
                             HistoryHints(history)
                         }
@@ -323,7 +322,12 @@ private fun WorkoutRunner(
     }
 
     if (showAllExercises) {
-        AllExercisesPopup(exercises, currentIndex) { showAllExercises = false }
+        AllExercisesPopup(
+            exercises = exercises,
+            currentIndex = currentIndex,
+            onReorder = { ids -> scope.launch { repository.reorderRemainingExercises(workout.id, ids) } },
+            onClose = { showAllExercises = false },
+        )
     }
 
     if (confirmStop) {
@@ -365,17 +369,29 @@ private val BrightRed = Color(0xFFFF1A1A)
 
 /**
  * Popup in the middle of the screen with every exercise of the workout.
- * Closes when you tap outside it or swipe it away in any direction.
+ * Closes when you tap outside it or swipe it away. Exercises not finished yet can be
+ * reordered by dragging their ≡ handle.
  */
 @Composable
 private fun AllExercisesPopup(
     exercises: List<com.tatiana.gymtracker.data.WorkoutExerciseWithSets>,
     currentIndex: Int,
+    onReorder: (remainingIds: List<Long>) -> Unit,
     onClose: () -> Unit,
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-        val closeDistance = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toPx() }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val closeDistance = with(density) { 120.dp.toPx() }
+        val rowHeight = 48.dp
+        val rowHeightPx = with(density) { rowHeight.toPx() }
+
+        // Working copy of the order while dragging; reset whenever the saved order changes.
+        val savedIds = exercises.map { it.exercise.id }
+        var order by remember(savedIds) { mutableStateOf(exercises) }
+        var draggingId by remember { mutableStateOf<Long?>(null) }
+        var dragOffset by remember { mutableStateOf(0f) }
+
         Card(
             Modifier
                 .fillMaxWidth()
@@ -397,27 +413,86 @@ private fun AllExercisesPopup(
                 },
             shape = RoundedCornerShape(24.dp),
         ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(20.dp)) {
                 Text("All exercises", style = MaterialTheme.typography.titleMedium)
-                exercises.forEachIndexed { i, ex ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                if (currentIndex < order.size - 1) {
+                    Text("Drag ≡ to change the order", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(8.dp))
+                order.forEachIndexed { i, ex ->
+                    val id = ex.exercise.id
+                    val movable = i >= currentIndex
+                    val isDragging = draggingId == id
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(rowHeight)
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
+                            .background(
+                                if (isDragging) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                                RoundedCornerShape(12.dp),
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             when {
                                 i < currentIndex -> "✓"
                                 i == currentIndex -> "▶"
                                 else -> "${i + 1}."
                             },
-                            modifier = Modifier.width(28.dp),
+                            modifier = Modifier.width(28.dp).padding(start = 4.dp),
                             color = if (i == currentIndex) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
                             ex.exercise.name,
                             modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             fontWeight = if (i == currentIndex) FontWeight.Bold else FontWeight.Normal,
                         )
                         Text("${ex.sets.size} sets", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (movable) {
+                            Icon(
+                                Icons.Default.DragHandle,
+                                contentDescription = "Drag to reorder",
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .size(32.dp)
+                                    .padding(4.dp)
+                                    .pointerInput(id) {
+                                        detectDragGestures(
+                                            onDragStart = { draggingId = id; dragOffset = 0f },
+                                            onDragEnd = {
+                                                draggingId = null
+                                                dragOffset = 0f
+                                                val newIds = order.drop(currentIndex).map { it.exercise.id }
+                                                if (newIds != savedIds.drop(currentIndex)) onReorder(newIds)
+                                            },
+                                            onDragCancel = { draggingId = null; dragOffset = 0f; order = exercises },
+                                        ) { change, amount ->
+                                            change.consume()
+                                            dragOffset += amount.y
+                                            val from = order.indexOfFirst { it.exercise.id == id }
+                                            val to = when {
+                                                dragOffset > rowHeightPx / 2 && from < order.size - 1 -> from + 1
+                                                dragOffset < -rowHeightPx / 2 && from > currentIndex -> from - 1
+                                                else -> from
+                                            }
+                                            if (to != from) {
+                                                order = order.toMutableList().apply { add(to, removeAt(from)) }
+                                                dragOffset += if (to > from) -rowHeightPx else rowHeightPx
+                                            }
+                                        }
+                                    },
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Spacer(Modifier.width(40.dp))
+                        }
                     }
                 }
             }
@@ -614,7 +689,7 @@ private fun HistoryHints(history: List<PastExecution>) {
     }
 }
 
-/** A finished exercise opened with "Fix previous": its sets can be edited, nothing else changes. */
+/** A finished exercise opened from the "Previous" row: its sets can be edited, nothing else changes. */
 private fun androidx.compose.foundation.lazy.LazyListScope.pastExerciseItems(
     past: com.tatiana.gymtracker.data.WorkoutExerciseWithSets,
     pastIndex: Int,

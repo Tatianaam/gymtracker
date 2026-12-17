@@ -246,6 +246,34 @@ class GymRepository(
         )
     }
 
+    /**
+     * New order for the exercises that aren't finished yet ([remainingIds]: the current one
+     * and those after it, in the new order). Finished exercises keep their places.
+     * If another exercise lands in the current spot, it becomes current and starts at its
+     * first set; the one moved away keeps the sets already done.
+     */
+    suspend fun reorderRemainingExercises(workoutId: String, remainingIds: List<Long>) =
+        mutate(workoutId, keepPaused = true) { w, now ->
+            if (w.workout.complete) return@mutate
+            val ordered = w.orderedExercises
+            val currentIndex = w.workout.currentExerciseIndex
+            val remaining = ordered.drop(currentIndex)
+            // Only a reordering of exactly the remaining exercises is accepted.
+            if (remainingIds.toSet() != remaining.map { it.exercise.id }.toSet() || remainingIds.size != remaining.size) {
+                return@mutate
+            }
+            val oldCurrentId = remaining.firstOrNull()?.exercise?.id
+            val currentChanges = oldCurrentId != null && remainingIds.first() != oldCurrentId
+            if (currentChanges) commitSetTimer(w, now)
+
+            ordered.take(currentIndex).forEachIndexed { i, ex -> dao.updateWorkoutExercisePosition(ex.exercise.id, i) }
+            remainingIds.forEachIndexed { i, id -> dao.updateWorkoutExercisePosition(id, currentIndex + i) }
+
+            if (currentChanges) {
+                dao.updateWorkout(w.workout.copy(activeSetIndex = 0, setTimerStartedAt = null))
+            }
+        }
+
     /** Freezes the timers; the notification and the rest vibration go away until resumed. */
     suspend fun pauseWorkout(workoutId: String) = mutate(workoutId, keepPaused = true) { w, now ->
         if (w.workout.pausedAt == null && !w.workout.complete) dao.updateWorkout(w.workout.copy(pausedAt = now))

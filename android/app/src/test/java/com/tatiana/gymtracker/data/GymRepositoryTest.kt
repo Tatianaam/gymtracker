@@ -466,4 +466,51 @@ class GymRepositoryTest {
         repo.updateSetValuesInWorkout(id, setIds(id)[0], 10.0, 8, "")
         assertEquals(listOf(10.0, 10.0, 10.0), weights(id))
     }
+
+    private suspend fun names(id: String) = load(id).orderedExercises.map { it.exercise.name }
+    private suspend fun exIds(id: String) = load(id).orderedExercises.map { it.exercise.id }
+
+    @Test
+    fun reorderUpcoming_keepsCurrentExercise() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L,
+            listOf(draft("A", 10, 10), draft("B", 10), draft("C", 10), draft("D", 10)), start = true)
+        repo.startNextSet(id); repo.finishSet(id, 0) // on A, set 2, resting
+        val ids = exIds(id)
+        repo.reorderRemainingExercises(id, listOf(ids[0], ids[3], ids[1], ids[2]))
+        assertEquals(listOf("A", "D", "B", "C"), names(id))
+        val w = load(id).workout
+        assertEquals(0, w.currentExerciseIndex)
+        assertEquals(1, w.activeSetIndex)
+        assertNotNull(w.restStartedAt)
+    }
+
+    @Test
+    fun reorder_newExerciseInCurrentSpotBecomesCurrent() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L,
+            listOf(draft("A", 10), draft("B", 10, 10), draft("C", 10, 10, 10), draft("D", 10)), start = true)
+        repo.startNextSet(id); repo.finishSet(id, 0)       // A done, now on B
+        repo.startNextSet(id); repo.finishSet(id, 0)       // B set 1 done
+        repo.startNextSet(id)                              // B set 2 running
+        val ids = exIds(id)
+        // Move C in front of B.
+        repo.reorderRemainingExercises(id, listOf(ids[2], ids[1], ids[3]))
+        assertEquals(listOf("A", "C", "B", "D"), names(id))
+        val w = load(id).workout
+        assertEquals(1, w.currentExerciseIndex)
+        assertEquals(0, w.activeSetIndex)
+        assertNull(w.setTimerStartedAt)
+        // B keeps its sets.
+        assertEquals(2, load(id).orderedExercises[2].sets.size)
+        // Finished exercise A can't be moved: a list that includes it is ignored.
+        repo.reorderRemainingExercises(id, listOf(ids[0], ids[2], ids[1], ids[3]))
+        assertEquals(listOf("A", "C", "B", "D"), names(id))
+    }
+
+    @Test
+    fun reorder_plannedWorkout() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draft("A", 10), draft("B", 10)), start = false)
+        val ids = exIds(id)
+        repo.reorderRemainingExercises(id, listOf(ids[1], ids[0]))
+        assertEquals(listOf("B", "A"), names(id))
+    }
 }

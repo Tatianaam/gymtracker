@@ -69,6 +69,9 @@ interface GymDao {
     @Query("UPDATE sets SET duration = :duration WHERE id = :id")
     suspend fun updateSetDuration(id: Long, duration: Int)
 
+    @Query("UPDATE workout_exercises SET position = :position WHERE id = :id")
+    suspend fun updateWorkoutExercisePosition(id: Long, position: Int)
+
     @Query("UPDATE sets SET position = :position WHERE id = :id")
     suspend fun updateSetPosition(id: Long, position: Int)
 
