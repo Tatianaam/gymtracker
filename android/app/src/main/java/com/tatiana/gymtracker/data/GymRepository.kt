@@ -363,13 +363,17 @@ class GymRepository(
     }
 
     /** Weight, reps or notes of a set during a workout. A new weight may fill later sets. */
-    suspend fun updateSetValuesInWorkout(workoutId: String, setId: Long, weight: Double, reps: Int, notes: String) =
-        db.withTransaction {
+    suspend fun updateSetValuesInWorkout(workoutId: String, setId: Long, weight: Double, reps: Int, notes: String) {
+        val changed = db.withTransaction {
             val old = dao.getWorkoutWithExercises(workoutId)
-                ?.exercises?.flatMap { it.sets }?.firstOrNull { it.id == setId } ?: return@withTransaction
+                ?.exercises?.flatMap { it.sets }?.firstOrNull { it.id == setId } ?: return@withTransaction false
             dao.updateSetValues(setId, weight, reps, notes)
             if (old.weight != weight) fillLaterWeights(workoutId, setId, weight)
+            old.weight != weight || old.reps != reps
         }
+        // Keep the notification's "12 reps · weight 40" in step with the app.
+        if (changed) refreshNotification(workoutId)
+    }
 
     /**
      * For an exercise with no weight history: copies [weight] to the sets after [setId] that

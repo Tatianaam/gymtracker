@@ -513,4 +513,19 @@ class GymRepositoryTest {
         repo.reorderRemainingExercises(id, listOf(ids[1], ids[0]))
         assertEquals(listOf("B", "A"), names(id))
     }
+
+    @Test
+    fun editingInAppUpdatesNotification() = runBlocking {
+        val id = repo.createWorkout("d", "t", 1L, listOf(draftZero("Lunge", 12, 12)), start = true)
+        repo.startNextSet(id)
+        assertEquals("12 reps · no weight yet", timerNotification()!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        repo.updateSetValuesInWorkout(id, setIds(id)[0], 30.0, 10, "")
+        assertEquals("10 reps · weight 30", timerNotification()!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+
+        // During rest the notification shows the next set; editing it updates the notification too.
+        repo.finishSet(id, 0)
+        repo.updateSetValuesInWorkout(id, setIds(id)[1], 32.5, 8, "")
+        assertTrue(timerNotification()!!.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+            .endsWith("8 reps · weight 32.5"))
+    }
 }
